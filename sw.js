@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "quoi-faire-v1.7.0";
+const CACHE = "quoi-faire-v1.8.0";
 // Bibliothèques à version fixe : cache à part, gardé d'une version à l'autre
 // (sinon une mise à jour suivie d'une ouverture hors ligne bloquait l'appli).
 const LIBS = "quoi-faire-libs";
@@ -53,7 +53,8 @@ self.addEventListener("fetch", e => {
 
   if (FIXES.includes(url.hostname)) {
     e.respondWith(
-      caches.match(req).then(copie => copie || fetch(req).then(rep => {
+      // copie « opaque » inutilisable pour un script vérifié par empreinte (mode cors) : on reprend au réseau
+      caches.match(req).then(copie => (copie && !(copie.type === "opaque" && req.mode === "cors")) ? copie : fetch(req).then(rep => {
         if (bonne(rep)) { const clone = rep.clone(); caches.open(LIBS).then(c => c.put(req, clone)); }
         return rep;
       }))

@@ -21,6 +21,9 @@ export function chargerExcelJS() {
   if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
   return new Promise((ok, ko) => {
     const s = document.createElement("script");
+    // empreinte du fichier : le navigateur refuse une copie modifiée chez cdnjs
+    s.crossOrigin = "anonymous";
+    s.integrity = "sha512-dlPw+ytv/6JyepmelABrgeYgHI0O+frEwgfnPdXDTOIZz+eDgfW07QXG02/O8COfivBdGNINy+Vex+lYmJ5rxw==";
     s.src = EXCELJS_URL;
     s.onload = () => ok(window.ExcelJS);
     s.onerror = () => ko(new Error("Impossible de charger ExcelJS (pas de réseau ?)"));

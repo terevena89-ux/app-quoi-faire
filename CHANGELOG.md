@@ -1,5 +1,13 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.8.0 — 2026-11-18
+Correctifs de l'audit, étape 4 (finitions).
+- Sécurité : seuls les liens web (http/https) s'ouvrent ; empreintes de vérification sur la carte et ExcelJS ; épingler, changer un statut ou « Fait » n'écrivent que ce champ ; la déconnexion efface la copie locale.
+- Robustesse : import Excel (dates impossibles refusées, homonymes gardés à part, « Import terminé » seulement une fois envoyé) ; lecteur de liens limité à 20 s avec message clair ; adresse enregistrée tout de suite, placée sur la carte ensuite ; fin de film saisie à la main gardée ; lien Radar vérifié ; « Gratuit » au lieu de « 0 » ; ordre stable du calendrier.
+- Textes : erreur affichée sous le champ concerné ; écrans vides avec bouton ; écran de connexion titré ; messages d'erreur en français clair ; « Niveau de prix » ; « Demander à une IA » ; bouton « Aujourd'hui » dans le calendrier ; Supprimer en lien discret, 10 s pour annuler ; filtres du tableau des adresses plus clairs.
+- Visuel : boutons, cases à cocher et champs harmonisés, survol sur PC, écran Améliorations au style de l'appli, petit cercle de chargement, polices chargées selon le style choisi.
+- Ménage : code mort retiré.
+
 ## v1.7.0 — 2026-11-18
 Correctifs de l'audit, étape 3.
 - Thèmes simplifiés : un style (Suisse ou Journal) + une luminosité (Auto / Jour / Sombre), sur deux lignes dans Paramètres › Thème. Dure Vie, Pastel et Sombre retirés (l'ancien choix est traduit tout seul).

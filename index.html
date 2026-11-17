@@ -10,13 +10,17 @@
 <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icones/icone-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@400;500;700;800;900&family=IBM+Plex+Serif:wght@400;500&family=Manrope:wght@400;500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script>
   // Thème de cet appareil = un style (Suisse, Journal…) + une luminosité (auto / jour / sombre).
   // Seul endroit où il se calcule : appliqué ici avant l'affichage (pas de flash), réutilisé par app.js.
   // Nouveau style : ajouter une ligne dans QF_STYLES (data-theme de jour et de nuit) + son CSS.
   window.QF_STYLES = { suisse: ['suisse', 'suissenuit'], journal: ['suissejournal', 'suissejournalnuit'] };
+  // Polices : seulement celles du style choisi (avant : 6 familles chargées à chaque ouverture)
+  var QF_POLICES = {
+    suisse: 'family=Inter:wght@400;500;600;700',
+    journal: 'family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@400;500;700;800;900&family=IBM+Plex+Serif:wght@400;500'
+  };
   window.qfLire = function (cle, defaut) { try { return localStorage.getItem(cle) || defaut; } catch (e) { return defaut; } };
   window.appliquerTheme = function () {
     var s = qfLire('qf-style', ''), l = qfLire('qf-lum', '');
@@ -30,6 +34,13 @@
     var nuit = l === 'sombre' || (l !== 'jour' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
     var h = document.documentElement;
     h.dataset.theme = st[nuit ? 1 : 0];
+    var idp = 'qf-polices-' + (QF_POLICES[s] ? s : 'suisse');
+    if (!document.getElementById(idp)) {
+      var lp = document.createElement('link');
+      lp.id = idp; lp.rel = 'stylesheet';
+      lp.href = 'https://fonts.googleapis.com/css2?' + (QF_POLICES[s] || QF_POLICES.suisse) + '&display=swap';
+      document.head.appendChild(lp);
+    }
     // barre d'état Android à la couleur du fond
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.content = getComputedStyle(h).getPropertyValue('--bg').trim() || (nuit ? '#141518' : '#f4f3f0');
@@ -39,7 +50,7 @@
 </head>
 <body>
 <!-- v1.5.0 : plus de bandeau en haut (le titre de chaque section porte « Add » et ⚙) ; onglets en bas, à portée du pouce -->
-<main class="wrap" id="main"><div class="empty">Chargement…</div></main>
+<main class="wrap" id="main"><div class="empty charge">Chargement…</div></main>
 <nav class="tabs botnav" aria-label="Sections">
   <button class="tab on" data-tab="idees"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.1"/><circle cx="15" cy="9" r="1.1"/><circle cx="9" cy="15" r="1.1"/><circle cx="15" cy="15" r="1.1"/></svg><span>Idées</span></button>
   <button class="tab" data-tab="evts"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>À venir</span></button>

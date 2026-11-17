@@ -9,16 +9,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.45 "Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 .wrap{max-width:680px;margin:0 auto;padding:0 16px}
-header{position:sticky;top:0;z-index:5;background:var(--header);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding-bottom:8px}
-.top{display:flex;align-items:center;justify-content:space-between;padding-top:8px}
-h1{font-family:var(--display);font-size:24px;line-height:1;margin:0;font-weight:800;text-transform:var(--case);letter-spacing:.01em}
-h1 i{font-style:normal;color:var(--orange)}
 .sub{font-family:var(--display);color:var(--muted);font-size:12px;font-weight:600;text-transform:var(--case);letter-spacing:.06em;margin-top:1px}
-.hbtns{display:flex;gap:6px}
-.rbtn svg{width:16px;height:16px}
-.rbtn{width:34px;height:34px;border-radius:50%;border:0;background:var(--ink);color:var(--on-ink);display:grid;place-items:center;cursor:pointer;padding:0;transition:transform .2s var(--ease),background .2s}
-.rbtn:active{transform:scale(.9)}
-.rbtn.on{background:var(--orange);color:var(--dark)}
 .tabs{display:flex;margin-top:8px;border:1px solid var(--ink);border-radius:999px;padding:2px;gap:2px}
 .tab{flex:1;border:0;background:none;padding:6px 0;font-weight:600;font-size:13px;border-radius:999px;cursor:pointer;white-space:nowrap;transition:background .25s var(--ease),color .25s}
 .tab.on{background:var(--ink);color:var(--on-ink)}
@@ -234,7 +225,6 @@ textarea{min-height:70px;resize:vertical}
 .legend .sw{width:14px;height:9px;border-radius:999px;background:var(--c)}
 .legend .sw.jour{border-radius:3px;box-shadow:inset 0 0 0 1.5px var(--ink);background:transparent}
 .dayhead{font-family:var(--display);font-size:20px;font-weight:700;text-transform:var(--case);letter-spacing:.04em;margin:4px 0 10px}
-.fab{position:fixed;right:16px;bottom:18px;z-index:6;padding:14px 22px;box-shadow:0 8px 22px rgba(255,100,31,.35)}
 
 /* Radar */
 [data-c="Salles de concert"]{--p:#b3c6f7}[data-c="Sites d’info"]{--p:#ffe08a}[data-c="Salles de spectacle"]{--p:#f7b3cf}
@@ -448,7 +438,6 @@ a.item{color:inherit;text-decoration:none}
 
 /* typographie : une seule police, la hiérarchie par la taille et la graisse */
 [data-theme^="suisse"] body{font-family:"Inter",Helvetica,Arial,sans-serif;letter-spacing:-.005em}
-[data-theme^="suisse"] h1{font-size:22px;font-weight:700;letter-spacing:-.03em;text-transform:none}
 [data-theme^="suisse"] .sub{font-family:"Inter",sans-serif;font-size:11px;font-weight:500;letter-spacing:.06em}
 [data-theme^="suisse"] .lbl,[data-theme^="suisse"] .kicker,[data-theme^="suisse"] .count,[data-theme^="suisse"] .ghead,[data-theme^="suisse"] .eyebrow,
 [data-theme^="suisse"] .field label,[data-theme^="suisse"] .dow,[data-theme^="suisse"] .item .when{font-family:"Inter",sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.08em}
@@ -456,9 +445,6 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suisse"] .emoji,[data-theme^="suisse"] .emo,[data-theme^="suisse"] .cemo,[data-theme^="suisse"] .evl .th span,[data-theme^="suisse"] .pimg span,[data-theme^="suisse"] .empty .big{display:none}
 
 /* en-tête : boutons ronds blancs, onglets dans un cadre (onglet actif foncé) */
-[data-theme^="suisse"] header{border-bottom:0}
-[data-theme^="suisse"] .rbtn{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line2)}
-[data-theme^="suisse"] .rbtn.on{background:var(--ink);color:var(--on-ink)}
 [data-theme^="suisse"] .tabs{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:3px}
 [data-theme^="suisse"] .tab{border-radius:9px}
 [data-theme^="suisse"] .tab.on{background:var(--ink);color:var(--on-ink)}
@@ -537,7 +523,6 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suisse"] .day.today{border-color:var(--orange)}
 [data-theme^="suisse"] .day.sel{background:var(--ink);color:var(--on-ink)}
 [data-theme^="suisse"] .theme{border-radius:12px}
-[data-theme^="suisse"] .fab{border-radius:12px;box-shadow:0 6px 18px rgba(236,90,46,.3)}
 [data-theme^="suisse"] .toast{border-radius:12px}
 [data-theme^="suisse"] .sync{font-family:"Inter",sans-serif}
 /* libellé de carte : le type se coupe, le compte à rebours reste entier */
@@ -765,8 +750,6 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suissejournal"] *{border-radius:0!important}
 [data-theme^="suissejournal"] .interr,[data-theme^="suissejournal"] .interr::after,[data-theme^="suissejournal"] .day.today .num{border-radius:999px!important}
 /* en-tête et onglets découpés en cases, onglet actif en jaune */
-[data-theme^="suissejournal"] header{border-bottom:1px solid var(--trait);backdrop-filter:none;-webkit-backdrop-filter:none}
-[data-theme^="suissejournal"] h1{font-weight:900;font-style:italic;letter-spacing:-.04em}
 [data-theme^="suissejournal"] .tabs{background:var(--card);border:1px solid var(--trait);padding:0;gap:0}
 [data-theme^="suissejournal"] .tab{font-weight:700}
 [data-theme^="suissejournal"] .tab+.tab{border-left:1px solid var(--trait)}
@@ -862,7 +845,6 @@ body.pret .botnav.tabs{display:flex}
 [data-theme^="suissejournal"] .botnav .tab.on{background:var(--jaune);color:#14161f}
 [data-theme^="suissejournal"] .botnav .tab.on::before{display:none}
 /* bouton flottant « + Nouvelle idée » : au-dessus de la barre */
-.fab{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
 .toast{bottom:calc(80px + env(safe-area-inset-bottom,0px))}
 /* Notes : petite ligne d'état sous le titre */
 .notesbar{margin:-4px 0 8px}
@@ -958,3 +940,45 @@ body.pret .botnav.tabs{display:flex}
   .cst{width:180px}
   .toast{bottom:24px}
 }
+
+/* ---------- v1.8.0 ---------- */
+/* E7 : erreur sous le champ */
+.field.err input,.field.err select,.field.err textarea{border-color:#d4553f;box-shadow:0 0 0 2px rgba(212,85,63,.18)}
+.ferr{margin-top:4px;font-size:12px;font-weight:600;color:#d4553f}
+[data-theme$="nuit"] .ferr{color:#ff9d8c}
+/* E9 : « Supprimer » en lien discret, à l'écart d'Enregistrer */
+.foot .link.sup{color:#d4553f;text-decoration-color:currentColor;font-weight:500}
+/* E8 : titre de l'écran de connexion */
+.ltitre{margin:0 0 8px;font-size:26px;font-weight:800;letter-spacing:-.03em;color:var(--ink)}
+/* B13 : prix gratuit dans le tableau */
+.gratuit{font-size:10px;font-weight:600;color:var(--muted)}
+/* F3 : boutons ronds alignés sur les boutons carrés du thème Suisse */
+[data-theme^="suisse"] .ibtn{border-radius:10px;border-color:var(--line2);background:var(--card)}
+/* F5 + G4 : écran Améliorations au même style que l'écran Notes, sans débordement */
+body .ni-tete{height:58px;padding:0 12px;gap:10px;background:var(--bg);border-bottom:2px solid var(--ink)}
+body .ni-tete h2{font-size:24px;font-weight:700;letter-spacing:-.04em}
+body .ni-bouton{width:34px;height:34px;border:1px solid var(--line2);border-radius:10px;background:var(--card)}
+body .ni-bouton svg{width:18px;height:18px}
+.ni-texte{width:auto}
+/* F6 : cases à cocher lisibles (pas en petites capitales d'étiquette) */
+[data-theme^="suisse"] .field .checks label{font-size:14px;font-weight:500;letter-spacing:0;text-transform:none}
+/* F7 : champs et listes de même hauteur */
+input[type=url],input[type=text],input[type=search],input[type=date],input[type=time],select{height:40px;box-sizing:border-box}
+/* F8 : survol sur PC */
+@media (hover:hover){
+  .btn:hover,.gear:hover,.addbtn:hover,.ibtn:hover,.chip:hover,.seg button:hover{background-color:var(--chipbg)}
+  .btn.primary:hover{filter:brightness(1.06);background-color:var(--orange)}
+  .tcarte tr:hover td,.item:hover{background-color:var(--chipbg)}
+  .tab:hover{color:var(--ink)}
+}
+.btn:disabled{opacity:.5;cursor:default}
+/* F9 : chargement (petit cercle qui tourne) */
+.empty.charge::before{content:"";display:block;width:22px;height:22px;margin:0 auto 10px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--orange);animation:tourne .8s linear infinite}
+@keyframes tourne{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.empty.charge::before{animation:none}}
+/* G6 : « À tester » entier dans le tableau (Journal) */
+[data-theme^="suissejournal"] .cstat{width:76px}
+/* G7 : libellés de filtres sur une ligne, fondu à droite quand ça défile */
+.row .lbl{width:62px}
+.row .chips{-webkit-mask:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 18px),transparent);padding-right:14px}
+.themes .row .chips,.fcol .chips{-webkit-mask:none;mask:none;padding-right:0}

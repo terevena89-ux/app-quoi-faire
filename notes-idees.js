@@ -98,7 +98,8 @@
     ecran = zone = enregistrer = null;
   }
 
-  function ouvrir(texte, fonctionEnregistrer) {
+  // titre : facultatif (« Notes » par défaut)
+  function ouvrir(texte, fonctionEnregistrer, titre) {
     fermer();
     styleUneFois();
     enregistrer = fonctionEnregistrer;
@@ -107,11 +108,11 @@
     ecran = document.createElement("div");
     ecran.className = "ni-ecran";
     ecran.setAttribute("role", "dialog");
-    ecran.setAttribute("aria-label", "Notes");
+    ecran.setAttribute("aria-label", titre || "Notes");
     ecran.innerHTML = `
       <div class="ni-tete">
         <button type="button" class="ni-bouton" data-ni="retour" aria-label="Retour">${ICONE_RETOUR}</button>
-        <h2>Notes</h2>
+        <h2>${titre || "Notes"}</h2>
         <button type="button" class="ni-bouton" data-ni="copier" aria-label="Copier">${ICONE_COPIER}</button>
       </div>
       <textarea class="ni-texte" placeholder="Idées d'amélioration…" spellcheck="true"></textarea>`;

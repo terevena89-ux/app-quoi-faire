@@ -14,19 +14,19 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-app.js";
 import {
-  getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+  getAuth, GoogleAuthProvider, signInWithPopup,
   onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, setDoc, deleteDoc, writeBatch
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, terminate, clearIndexedDbPersistence
 } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } from "./excel-style.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.7.0";
+const VERSION = "v1.8.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -124,9 +124,10 @@ let db = null, auth = null, uid = null, arrets = [];
 const coll = arr => collection(db, "users", uid, NOM_APPLI, "donnees", arr);
 const refDonnees = () => doc(db, "users", uid, NOM_APPLI, "donnees");
 
-function erreurEcriture(err) {
+// Le refus du serveur arrive plus tard (on n'attend pas le réseau) : on nomme la fiche concernée.
+function erreurEcriture(err, nom) {
   console.error(err);
-  toast("Échec de l’enregistrement");
+  toast("Échec de l’enregistrement" + (nom ? " : " + nom : ""));
 }
 // On n'attend pas la réponse du serveur : hors ligne, Firestore garde l'écriture
 // en attente et l'envoie tout seul au retour du réseau.
@@ -134,7 +135,13 @@ function ecrire(arr, o) {
   if (MODE_DEMO) return sauverDemo();
   const propre = {};
   Object.keys(o).forEach(k => { if (o[k] !== undefined && k !== "st") propre[k] = o[k]; });
-  setDoc(doc(coll(arr), String(o.id)), propre).catch(erreurEcriture);
+  setDoc(doc(coll(arr), String(o.id)), propre).catch(e => erreurEcriture(e, o.nom || o.titre));
+}
+// Action sur un seul champ (épingler, statut, « fait ») : on n'écrit que ce champ, pour ne pas
+// écraser une modification faite entre-temps sur un autre appareil.
+function ecrireChamps(arr, o, champs) {
+  if (MODE_DEMO) return sauverDemo();
+  updateDoc(doc(coll(arr), String(o.id)), champs).catch(e => erreurEcriture(e, o.nom || o.titre));
 }
 function effacer(arr, id) {
   if (MODE_DEMO) return sauverDemo();
@@ -163,7 +170,6 @@ function demarrerDemo() {
   demarrerAffichage();
 }
 
-const today_ = () => today();
 function newId() {
   try { return crypto.randomUUID().slice(0, 8); } catch (e) { return Math.random().toString(16).slice(2, 10); }
 }
@@ -176,6 +182,8 @@ function upsert(T, o) {
   if (!o.id) o.id = newId();
   const out = {};
   T.keys.forEach(k => { out[k] = o[k] === undefined || o[k] === null ? "" : o[k]; });
+  if (out.lien) out.lien = lienSur(out.lien);
+  if (out.image) out.image = lienSur(out.image);
   out.cree = o.cree || Date.now();
   ecrire(T.arr, out);
   return out;
@@ -210,8 +218,13 @@ async function lecteur(action, params) {
   if (!LECTEUR_URL) throw new Error("lecteur de liens pas encore branché");
   if (!navigator.onLine) throw new Error("pas de réseau");
   // Envoi en « texte simple » : c'est ce qu'Apps Script accepte depuis une autre adresse.
-  const rep = await fetch(LECTEUR_URL, { method: "POST", body: JSON.stringify(Object.assign({ action }, params)) });
-  const r = await rep.json();
+  // 20 s max (réseau très lent : le bouton restait sur « Lecture… ») ; page d'erreur Google = message clair
+  let rep, r;
+  try {
+    rep = await fetch(LECTEUR_URL, { method: "POST", body: JSON.stringify(Object.assign({ action }, params)), signal: AbortSignal.timeout(20000) });
+  } catch (e) { throw new Error(e.name === "TimeoutError" ? "le lecteur de liens met trop de temps à répondre" : "le lecteur de liens est injoignable"); }
+  try { r = rep.ok ? await rep.json() : null; } catch (e) { r = null; }
+  if (!r) throw new Error("le lecteur de liens ne répond pas");
   if (!r.ok) throw new Error(r.erreur || "lecture impossible");
   return r.data;
 }
@@ -223,27 +236,24 @@ const API = {
   deleteIdee: id => effacer("idees", id),
   saveEvt: o => {
     if (!o.statut) o.statut = "À voir";
-    sansFinInventee(o);
+    // pas de sansFinInventee ici : une fin saisie à la main doit rester (fait au retour du lecteur)
     separerLieu(o);
-    if (!o.ajoute) o.ajoute = today_();
+    if (!o.ajoute) o.ajoute = today();
     if (!o.niveau) o.niveau = niveauPrix(o.prix);
     return upsert(EVTS, o);
   },
   deleteEvt: id => effacer("evts", id),
   saveSource: o => upsert(SOURCES, o),
   deleteSource: id => effacer("sources", id),
-  // Sans position connue, on demande au lecteur de liens de placer l'adresse sur la carte.
-  saveAdresse: async o => {
+  // Enregistrée tout de suite ; sans position connue, le lecteur de liens la place ensuite
+  // sur la carte, en arrière-plan (avant, fermer l'appli pendant ce temps perdait la fiche).
+  saveAdresse: o => {
     if (!o.statut) o.statut = "À tester";
-    if (!o.ajoute) o.ajoute = today_();
-    if ((o.lat === "" || o.lat === undefined || o.lat === null) && o.adresse) {
-      try {
-        const g = await lecteur("geocode", { adresse: o.adresse });
-        if (g) { o.lat = g.lat; o.lng = g.lng; }
-      } catch (e) { /* hors ligne ou pas branché : enregistrée sans position */ }
-    }
+    if (!o.ajoute) o.ajoute = today();
     if (!o.ville) o.ville = villeDe(o.adresse);
-    return upsert(ADRESSES, o);
+    const out = upsert(ADRESSES, o);
+    if ((out.lat === "" || out.lat == null) && out.adresse) placerAdresse(out);
+    return out;
   },
   deleteAdresse: id => effacer("adresses", id),
   saveNotes: txt => {
@@ -255,6 +265,16 @@ const API = {
   parseEventText: (texte, type, titre) => lecteur("texte", { texte, type, titre }),
   extractPlace: url => lecteur("place", { url })
 };
+async function placerAdresse(a) {
+  try {
+    const g = await lecteur("geocode", { adresse: a.adresse });
+    const ici = S.adresses.find(x => x.id === a.id) || a;
+    if (!g || ici.adresse !== a.adresse) return; // adresse changée entre-temps
+    ici.lat = g.lat; ici.lng = g.lng;
+    ecrireChamps("adresses", ici, { lat: g.lat, lng: g.lng });
+    if (S.tab === "adresses" && S.aview === "Carte") render();
+  } catch (e) { /* hors ligne ou pas branché : reste sans position */ }
+}
 // Paramètres › Améliorations : bloc-notes de mes idées d'amélioration de l'appli (module notes-idees.js).
 // Champ séparé de « notes » (l'onglet Notes en vrac) ; synchronisé, dans le même document.
 function sauverAmeliorations(texte) {
@@ -276,7 +296,7 @@ function sansFinInventee(o) {
 
 function call(fn, ...args) {
   return Promise.resolve().then(() => API[fn](...args))
-    .catch(e => { toast("Oups : " + (e && e.message || e)); throw e; });
+    .catch(e => { const m = String(e && e.message || e); toast(m.charAt(0).toUpperCase() + m.slice(1)); throw e; });
 }
 
 // Transforme en texte toujours dans le même ordre (Firestore peut renvoyer
@@ -388,14 +408,28 @@ async function seConnecter(btn) {
   try {
     await signInWithPopup(auth, fournisseur);
   } catch (e) {
-    // Si la fenêtre de connexion est bloquée, on passe par une redirection
-    if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") signInWithRedirect(auth, fournisseur);
-    else if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request" && err) err.textContent = "Connexion impossible (" + e.code + ").";
+    // Fenêtre bloquée : la connexion par redirection ne marche pas hors du domaine Firebase
+    // (stockage tiers bloqué), on demande donc d'autoriser la fenêtre.
+    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
+    const msg = {
+      "auth/popup-blocked": "Autorise les fenêtres pop-up pour te connecter.",
+      "auth/network-request-failed": "Pas de réseau : réessaie une fois connecté.",
+      "auth/unauthorized-domain": "Cette adresse n’est pas autorisée à se connecter."
+    }[e.code] || "Connexion impossible, réessaie.";
+    console.error(e);
+    if (err) err.textContent = msg;
   } finally { btn.disabled = false; }
 }
 
+// Déconnexion : on efface aussi la copie locale des données (PC partagé, par ex.)
+async function seDeconnecter() {
+  await signOut(auth);
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch (e) { console.error(e); }
+  location.reload();
+}
+
 function renderConnexion() {
-  $("#main").innerHTML = `<div class="empty"><span class="big">👋</span>Connecte-toi avec ton compte Google<br>pour retrouver tes idées sur tous tes appareils.
+  $("#main").innerHTML = `<div class="empty"><h2 class="ltitre">Quoi faire ?</h2>Idées de sorties, événements à ne pas rater, adresses.<br>Connecte-toi avec ton compte Google pour les retrouver sur tous tes appareils.
     <div class="actions" style="justify-content:center;margin-top:16px"><button class="btn primary" data-act="login">Se connecter avec Google</button></div>
     <div class="meta" id="lerr" style="margin-top:10px"></div></div>`;
 }
@@ -403,6 +437,8 @@ function renderConnexion() {
 /* ---------- 3. Utilitaires ---------- */
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Seuls les liens web passent (un lien « javascript: » importé s'exécuterait avec ma session)
+const lienSur = u => /^https?:\/\//i.test(String(u || "").trim()) ? String(u).trim() : "";
 const list = v => String(v || "").split(",").map(s => s.trim()).filter(Boolean);
 const rank = (arr, v) => Math.max(0, arr.indexOf(v));
 function today() { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
@@ -428,7 +464,7 @@ function toast(msg, annuler) {
     t.appendChild(b);
   }
   t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, annuler ? 6000 : 3200);
+  clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, annuler ? 10000 : 3200);
 }
 const plur = (n, mot) => n + " " + mot + (n > 1 ? "s" : "");
 
@@ -482,11 +518,10 @@ function suggest() {
 }
 async function togglePin(id) {
   const i = S.idees.find(x => x.id === id);
-  const avant = i.epingle;
   i.epingle = epingle(i) ? "" : "oui";
   render();
   vibre("ok"); toast(i.epingle ? "📌 Épinglée : elle reste dans tes tirages" : "Désépinglée");
-  try { await call("saveIdee", i); } catch (e) { i.epingle = avant; render(); }
+  ecrireChamps("idees", i, { epingle: i.epingle });
 }
 
 /* ---------- événements ---------- */
@@ -715,9 +750,11 @@ function renderIdees() {
 function renderTirage(seg, apres) {
   const picks = S.picks.map(id => S.idees.find(i => i.id === id)).filter(Boolean);
   const n = entrees(S.idees.filter(matches)).length;
+  // écran vide : un bouton pour agir tout de suite
   const vide = S.idees.length
-    ? "Aucune idée pour ces filtres.<br>Élargis un peu, ou ajoute des idées depuis la liste."
-    : "Pas encore d’idées.<br>Ajoute-en depuis la liste, ou importe ton ancien fichier dans Paramètres.";
+    ? "Aucune idée pour ces filtres.<br>Élargis un peu les filtres."
+    : `Pas encore d’idées.<div class="actions" style="justify-content:center;margin-top:12px">
+        <button class="btn primary" data-act="new-idee">Ajouter une idée</button><button class="btn" data-act="settings">Importer</button></div>`;
   return `<div class="modebar"><div class="seg">${seg}</div><span class="grow"></span>
       ${n > picks.length ? `<button class="btn primary sm" data-act="suggest">${ICON.dice} Nouveau tirage</button>` : ""}</div>` +
     (apres || "") +
@@ -872,7 +909,7 @@ function renderCal(vis) {
   const sansDate = vis.filter(e => actif(e) && !evRange(e)).length;
   const on = iso => evs.filter(x => x.r[0] <= iso && iso <= x.r[1]);
   // Tout est dans la frise ; ceux qui finissent le plus tôt passent en haut (priorité aux fins proches).
-  const periodes = evs.slice().sort((a, b) => a.r[1] < b.r[1] ? -1 : a.r[1] > b.r[1] ? 1 : (a.r[0] < b.r[0] ? -1 : 1));
+  const periodes = evs.slice().sort((a, b) => a.r[1].localeCompare(b.r[1]) || a.r[0].localeCompare(b.r[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr")); // ordre stable
 
   let titre, corps;
   if (S.calMode === "Mois") {
@@ -896,7 +933,7 @@ function renderCal(vis) {
   const unite = S.calMode === "Mois" ? "Mois" : "Semaine";
 
   return `<div class="row"><div class="chips">${["Semaine", "Mois"].map(v =>
-      `<button class="chip ${S.calMode === v ? "on" : ""}" data-act="calmode" data-v="${v}">${v}</button>`).join("")}</div></div>
+      `<button class="chip ${S.calMode === v ? "on" : ""}" data-act="calmode" data-v="${v}">${v}</button>`).join("")}${S.calDay !== today() ? `<button class="chip" data-act="cal-today">Aujourd’hui</button>` : ""}</div></div>
     <div class="calhead"><button class="ibtn" data-act="cal-prev" aria-label="${unite} précédent${unite === "Semaine" ? "e" : ""}">${ICON.prev}</button><b>${titre}</b><button class="ibtn go" data-act="cal-next" aria-label="${unite} suivant${unite === "Semaine" ? "e" : ""}">${ICON.next}</button></div>
     <div class="cal">${corps}</div>
     <div class="legend">${types.map(ty => `<span><i class="sw" data-t="${esc(ty)}"></i>${esc(ty)}</span>`).join("")}
@@ -976,7 +1013,8 @@ function catGroupe(g) {
 function renderItems() {
   const q = S.q.trim().toLowerCase();
   const items = S.idees.filter(i => matches(i) && lfMatch(i) && (!q || (i.nom + " " + grp(i)).toLowerCase().includes(q)));
-  if (!items.length) return '<div class="empty">Aucune idée pour ces filtres.</div>';
+  if (!items.length) return S.idees.length ? '<div class="empty">Aucune idée pour ces filtres.</div>'
+    : '<div class="empty">Pas encore d’idées.<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn primary" data-act="new-idee">Ajouter une idée</button></div></div>';
   const nom = (a, b) => String(a.nom).localeCompare(String(b.nom), "fr");
   const ligne = (i, cls, avecGroupe) => { const on = epingle(i); return `<div class="item li ${cls || ""}" data-act="idee-pop" data-id="${esc(i.id)}"><div class="emo" data-c="${esc(i.cat)}">${catEmo(i.cat)}</div>${catIllu(i.cat)}
       <div class="txt">${esc(i.nom)}${avecGroupe && grp(i) ? `<span class="gm">${esc(grp(i))}</span>` : ""}</div>
@@ -1009,14 +1047,14 @@ function renderItems() {
 
 /* ---------- Adresses : à tester ou adorées, en liste ou sur une carte ---------- */
 const EMO_ADR = { Restau: "🍽️", Bar: "🍸", Café: "☕", Musée: "🏛️", "Lieu à visiter": "📍", Boutique: "🛍️", Activité: "🎯" };
-const adrEmo = c => EMO_ADR[c] || "📌";
+const adrEmo = c => EMO_ADR[c] || "🏷️"; // pas 📌 : réservé aux épinglées
 const aPos = a => a.lat !== "" && a.lat != null && !isNaN(+a.lat) && +a.lat !== 0;
 // catégories par défaut d'abord, puis celles créées au fil de l'eau
 const adrCats = () => [...new Set((S.L.adrCat || []).concat(S.adresses.map(a => a.cat).filter(Boolean)))];
 const adrVisibles = () => S.adresses.filter(a => (S.af.statut === "Tous" || a.statut === S.af.statut) &&
   (S.af.cat === "Toutes" || a.cat === S.af.cat) && prixOk(a.prix, S.af.prix));
 const quoiChercher = a => encodeURIComponent([a.nom, a.adresse].filter(Boolean).join(" "));
-const mapsUrl = a => a.lien || "https://www.google.com/maps/search/?api=1&query=" + quoiChercher(a);
+const mapsUrl = a => lienSur(a.lien) || "https://www.google.com/maps/search/?api=1&query=" + quoiChercher(a);
 const itineraire = a => "https://www.google.com/maps/dir/?api=1&destination=" + (aPos(a) ? a.lat + "," + a.lng : quoiChercher(a));
 // lien Google Maps (partagé depuis l'appli Maps ou copié)
 const estLienMaps = s => /maps[.]app[.]goo[.]gl|goo[.]gl[/]maps|google[.][a-z.]+[/]maps|maps[.]google[.]/i.test(s);
@@ -1056,7 +1094,7 @@ const ACOLS = [["nom", "Nom", ""], ["style", "Style", ""], ["prix", "€", "r"],
 const ACOL_NOM = { cat: "Type", style: "Style", prix: "Prix", statut: "Statut" };
 const prixRang = p => { const r = S.L.budget.indexOf(p); return r < 0 ? 9 : r; };
 // prix en points : ●●○ (Gratuit = 0)
-const prixPoints = p => { const n = prixRang(p); return n === 9 ? "" : n ? `<span class="dots">${"●".repeat(n)}<i>${"●".repeat(3 - n)}</i></span>` : "0"; };
+const prixPoints = p => { const n = prixRang(p); return n === 9 ? "" : n ? `<span class="dots">${"●".repeat(n)}<i>${"●".repeat(3 - n)}</i></span>` : `<span class="gratuit">Gratuit</span>`; }; // au lieu d'un « 0 » isolé
 const statutPastille = s => s ? `<span class="pst ${s === "Adoré" ? "a" : ""}">${esc(s)}</span>` : "";
 const acolActifs = () => Object.keys(S.acol).filter(k => S.acol[k].length);
 function adrTableau() {
@@ -1084,7 +1122,7 @@ function renderAdrListe() {
   const pins = vis.filter(epingle), autres = vis.filter(a => !epingle(a));
   const cats = adrCats().concat(autres.some(a => !a.cat) ? [""] : []);
   const cartes = (pins.length ? adrCarte("pin", null, `<span class="emoji garde">📌 </span>Épinglées`, pins) : "") +
-    cats.map(c => { const l = autres.filter(a => (a.cat || "") === c); return l.length ? adrCarte("", c, `<span class="emoji garde">${adrEmo(c)} </span>${esc(c || "Autres")}`, l) : ""; }).join("");
+    cats.map(c => { const l = autres.filter(a => (a.cat || "") === c); return l.length ? adrCarte("", c, `<span class="emoji garde">${adrEmo(c)} </span>${esc(c || "Sans catégorie")}`, l) : ""; }).join("");
   return (filtres ? `<div class="afiltres">${filtres}</div>` : "") +
     `<div class="tentete"><table>${ACG}<thead><tr>${ent}</tr></thead></table></div>` +
     `<div class="tcartes">${cartes || '<div class="empty">Aucune adresse pour ces filtres.</div>'}</div>`;
@@ -1106,20 +1144,20 @@ function afficherFeuilleCol() {
   const t = S.atri;
   form = null; popup = null;
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet fcol">
-    <h2>${ACOLS.find(c => c[0] === k)[1]}</h2>
+    <h2>${k === "nom" ? "Nom et type" : ACOLS.find(c => c[0] === k)[1]}</h2>
     <div class="lbl">Trier</div><div class="chips">
       <button class="chip ${t.k === k && t.s > 0 ? "on" : ""}" data-act="acol-tri" data-v="1">↑ ${asc}</button>
       <button class="chip ${t.k === k && t.s < 0 ? "on" : ""}" data-act="acol-tri" data-v="-1">↓ ${desc}</button></div>
     ${vals.length ? `<div class="lbl">${fk === "cat" ? "Garder seulement ces types" : "Garder seulement"}</div><div class="chips">${vals.map(v =>
       `<button class="chip ${sel.includes(v) ? "on" : ""}" data-act="acol-val" data-v="${esc(v)}">${fk === "cat" ? `<span class="emoji">${adrEmo(v)} </span>` : ""}${esc(v)}</button>`).join("")}</div>` : ""}
-    <div class="foot"><button class="btn" data-act="acol-vide">Tout effacer</button><button class="btn primary" data-act="acol-ok">Appliquer</button></div>
+    <div class="foot"><button class="btn" data-act="acol-vide">Réinitialiser</button><button class="btn primary" data-act="acol-ok">Appliquer</button></div>
   </div></div>`;
 }
 
 function renderCarte(vis) {
   const sans = vis.filter(a => !aPos(a)).length;
   return `<div class="mapbar"><button class="btn sm" data-act="locate">${ICON.target} Autour de moi</button>
-      <span class="meta">${sans ? plur(sans, "adresse") + " sans position" : ""}</span></div>
+      ${sans ? `<button class="link meta" data-act="sanspos">${plur(sans, "adresse")} sans position</button>` : ""}</div>
     <div id="map"></div><div id="near"></div>`;
 }
 
@@ -1129,9 +1167,13 @@ function loadLeaflet() {
   return leafletLib || (leafletLib = new Promise((ok, ko) => {
     const base = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/";
     const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = base + "leaflet.min.css";
+    // integrity : empreinte du fichier, le navigateur refuse une copie modifiée chez cdnjs
+    css.rel = "stylesheet"; css.href = base + "leaflet.min.css"; css.crossOrigin = "anonymous";
+    css.integrity = "sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw==";
     document.head.appendChild(css);
     const s = document.createElement("script");
+    s.crossOrigin = "anonymous";
+    s.integrity = "sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g==";
     s.src = base + "leaflet.min.js";
     s.onload = () => ok(window.L);
     s.onerror = () => { leafletLib = null; ko(new Error("carte indisponible")); };
@@ -1144,7 +1186,10 @@ async function drawMap() {
   const el = $("#map");
   if (!el) return;
   let L;
-  try { L = await loadLeaflet(); } catch (e) { el.innerHTML = '<div class="empty">Carte indisponible (pas de connexion ?)</div>'; return; }
+  try { L = await loadLeaflet(); } catch (e) {
+    el.innerHTML = '<div class="empty">Carte indisponible : pas de réseau ?<div class="actions" style="justify-content:center;margin-top:10px"><button class="btn sm" data-act="carte-retry">Réessayer</button></div></div>';
+    return;
+  }
   if (!document.body.contains(el)) return;
   fermerCarte();
   const pts = adrVisibles().filter(aPos);
@@ -1200,11 +1245,10 @@ function renderNear() {
 
 async function togglePinAdr(id) {
   const a = S.adresses.find(x => x.id === id);
-  const avant = a.epingle;
   a.epingle = epingle(a) ? "" : "oui";
   render();
   vibre("ok"); toast(a.epingle ? "📌 Épinglée" : "Désépinglée");
-  try { await call("saveAdresse", a); } catch (e) { a.epingle = avant; render(); }
+  ecrireChamps("adresses", a, { epingle: a.epingle });
 }
 
 async function extractAdr(text) {
@@ -1235,16 +1279,16 @@ const domaine = u => String(u).replace(/^https?:\/\/(www[.])?/i, "").replace(/\/
 function renderRadar() {
   const groupes = srcCats().map(c => ({ cat: c, items: S.sources.filter(s => s.cat === c) })).filter(g => g.items.length);
   return `<div class="radar-bar">
-      <button class="btn primary" data-act="prompt">${ICON.spark} Prompt IA</button>
+      <button class="btn primary" data-act="prompt">${ICON.spark} Demander à une IA</button>
     </div>` +
     (groupes.length ? groupes.map(g => `<div class="card srcg">
       <div class="srch"><div class="emo" data-c="${esc(g.cat)}">${EMO_SRC[g.cat] || "📌"}</div>
         <h3>${esc(g.cat)}<small>${g.items.length}</small></h3>
         <button class="btn" data-act="open-cat" data-v="${esc(g.cat)}">Tout ouvrir</button></div>
       ${g.items.map(s => `<div class="src">
-        <a class="srcl" href="${esc(s.lien)}" target="_blank" rel="noopener"><b>${esc(s.nom)}</b><span>${esc(s.notes || domaine(s.lien))}</span></a>
+        <a class="srcl" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener"><b>${esc(s.nom)}</b><span>${esc(s.notes || domaine(s.lien))}</span></a>
         <button class="ibtn sm" data-act="edit-src" data-id="${esc(s.id)}" title="Modifier" aria-label="Modifier">${ICON.edit}</button>
-        <a class="ibtn sm go" href="${esc(s.lien)}" target="_blank" rel="noopener" title="Ouvrir" aria-label="Ouvrir ${esc(s.nom)}">${ICON.next}</a>
+        <a class="ibtn sm go" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener" title="Ouvrir" aria-label="Ouvrir ${esc(s.nom)}">${ICON.next}</a>
       </div>`).join("")}</div>`).join("")
     : `<div class="empty"><span class="big">📡</span>Aucun site pour l’instant.<br>Ajoute les salles, musées et sites que tu consultes souvent.</div>`);
 }
@@ -1255,7 +1299,7 @@ function openCat(cat) {
   const liste = S.sources.filter(s => s.cat === cat && s.lien);
   const bloques = [];
   liste.forEach(s => {
-    const w = window.open(s.lien, "_blank");
+    const w = window.open(lienSur(s.lien) || "about:blank", "_blank");
     if (w) { try { w.opener = null; } catch (e) { /* autre origine */ } } else bloques.push(s);
   });
   if (!bloques.length) return toast(plur(liste.length, "onglet") + " ouvert" + (liste.length > 1 ? "s" : ""));
@@ -1263,7 +1307,7 @@ function openCat(cat) {
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
     <h2>${esc(cat)}</h2>
     <div class="infos">Ton navigateur a bloqué l’ouverture groupée. Touche chaque site ci-dessous, ou autorise les pop-ups pour cette appli.</div>
-    ${bloques.map(s => `<a class="item" href="${esc(s.lien)}" target="_blank" rel="noopener" data-act="opened">
+    ${bloques.map(s => `<a class="item" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener" data-act="opened">
       <div class="txt">${esc(s.nom)}<div class="meta">${esc(domaine(s.lien))}</div></div>${ICON.next}</a>`).join("")}
     <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
   </div></div>`;
@@ -1277,8 +1321,8 @@ function openPrompt() {
   form = null;
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet" id="pform">
-    <h2>Prompt IA</h2>
-    <div class="field"><label>Sites à scanner</label><div class="checks">${srcCats().filter(c => S.sources.some(s => s.cat === c)).map(c =>
+    <h2>Demander à une IA</h2>
+    <div class="field"><label>Sites à lui faire lire</label><div class="checks">${srcCats().filter(c => S.sources.some(s => s.cat === c)).map(c =>
       `<label><input type="checkbox" name="pc" value="${esc(c)}" checked> ${esc(c)}</label>`).join("")}</div></div>
     <div class="grid2">
       <div class="field"><label for="p_quand">Quand</label>${sel("p_quand", QUAND, "soir")}</div>
@@ -1289,8 +1333,8 @@ function openPrompt() {
       <div class="field"><label for="p_budget">Budget</label>${sel("p_budget", [["", "Peu importe"], ["gratuit", "Gratuit seulement"], ["20", "Moins de 20 €"], ["50", "Moins de 50 €"]], "")}</div>
     </div>
     <div class="field"><label for="p_plus">Précisions</label><input type="text" id="p_plus" placeholder="ex. plutôt jazz, pas trop tard, près de Bastille…"></div>
-    <div class="field"><label for="p_out">Ton prompt</label><textarea id="p_out" class="pout" readonly></textarea></div>
-    <div class="foot"><button class="btn" data-act="close">Fermer</button><button class="btn primary" data-act="copy-prompt">Copier le prompt</button></div>
+    <div class="field"><label for="p_out">Texte à coller dans l’IA</label><textarea id="p_out" class="pout" readonly></textarea></div>
+    <div class="foot"><button class="btn" data-act="close">Fermer</button>${S.sources.length ? `<button class="btn primary" data-act="copy-prompt">Copier le texte</button>` : `<button class="btn primary" disabled>Ajoute d’abord des sites</button>`}</div>
   </div></div>`;
   majPrompt();
 }
@@ -1338,7 +1382,7 @@ async function copyPrompt() {
   const ta = $("#p_out");
   try { await navigator.clipboard.writeText(ta.value); }
   catch (e) { ta.removeAttribute("readonly"); ta.select(); document.execCommand("copy"); ta.setAttribute("readonly", ""); }
-  toast("Prompt copié : colle-le dans ton IA");
+  closeForm(); toast("Copié : colle-le dans ton IA");
 }
 
 /* ---------- bloc-notes ---------- */
@@ -1382,7 +1426,7 @@ function render(anim) {
   main.classList.remove("anim");
   fermerCarte();
   main.innerHTML = S.tab === "idees" ? renderIdees() : S.tab === "evts" ? renderEvts() : S.tab === "adresses" ? renderAdresses() :
-    S.tab === "notes" ? renderNotes() : renderRadar();
+    renderNotes();
   if (S.tab === "adresses" && S.aview === "Carte") drawMap();
   hauteurEntete();
   if (anim) {
@@ -1401,7 +1445,7 @@ function render(anim) {
 const F_IDEE = [
   ["nom", "Activité", "text"], ["cat", "Catégorie", "cat"], ["groupe", "Groupe (facultatif)", "groupe"], ["avec", "Avec qui", "checks", "avec"],
   ["duree", "Durée", "select", "duree", "half"], ["lieu", "Lieu", "select", "lieu", "half"],
-  ["ie", "Intérieur / extérieur", "select", "ie", "half"], ["budget", "Prix (0 à 3)", "select", "budget", "half"],
+  ["ie", "Intérieur / extérieur", "select", "ie", "half"], ["budget", "Niveau de prix", "select", "budget", "half"],
   ["energie", "Énergie", "select", "energie", "half"], ["derniere", "Dernière fois", "date", "", "half"],
   ["notes", "Notes", "textarea"]
 ];
@@ -1410,14 +1454,14 @@ const F_EVT = [
   ["type", "Type", "select", "type", "half"], ["zone", "Zone", "select", "zone", "half"],
   ["lieu", "Nom du lieu", "text"], ["adresse", "Adresse", "text"],
   ["debut", "Début", "date", "", "half"], ["fin", "Fin", "date", "", "half"],
-  ["prix", "Prix en €", "text", "", "half"], ["niveau", "Prix (0 à 3)", "select", "budget", "half"],
+  ["prix", "Prix en €", "text", "", "half"], ["niveau", "Niveau de prix", "select", "budget", "half"],
   ["statut", "Statut", "select", "statut", "half"], ["heure", "Heure (si réservé)", "time", "", "half"],
   ["avec", "Avec qui", "checks", "avec"], ["desc", "Description", "textarea"]
 ];
 const F_SRC = [["nom", "Nom", "text"], ["lien", "Lien", "url"], ["cat", "Catégorie", "srccat"], ["notes", "Notes", "textarea"]];
 const F_ADR = [
   ["nom", "Nom", "text"], ["cat", "Catégorie", "adrcat", "", "half"], ["style", "Style", "style", "", "half"],
-  ["adresse", "Adresse", "text"], ["prix", "Prix (0 à 3)", "select", "budget", "half"], ["statut", "Statut", "select", "adrStatut", "half"],
+  ["adresse", "Adresse", "text"], ["prix", "Niveau de prix", "select", "budget", "half"], ["statut", "Statut", "select", "adrStatut", "half"],
   ["lien", "Lien (Google Maps ou site)", "url"], ["notes", "Notes", "textarea"]
 ];
 // Ce qui change d'un type de fiche à l'autre (« supprime » : message après suppression)
@@ -1432,7 +1476,7 @@ let form = null;
 function fieldHtml([k, label, type, src], v) {
   const id = "f_" + k;
   let input;
-  if (type === "select") input = `<select id="${id}"><option value=""></option>${S.L[src].map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  if (type === "select") input = `<select id="${id}"><option value="">— Aucun —</option>${S.L[src].map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (type === "checks") input = `<div class="checks">${S.L[src].map(o => `<label><input type="checkbox" name="${id}" value="${esc(o)}" ${list(v).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>`;
   else if (type === "textarea") input = `<textarea id="${id}">${esc(v)}</textarea>`;
   else if (type === "cat" || type === "srccat") {
@@ -1471,7 +1515,7 @@ function openForm(kind, obj, infos, coller) {
       <div class="meta">Sur le téléphone : appui long sur la page → Tout sélectionner → Copier. Seules les cases vides sont remplies.</div></details>` : ""}
     ${html}
     <div class="foot">
-      ${obj.id ? `<button class="btn danger" data-act="delete">Supprimer</button>` : "<span></span>"}
+      ${obj.id ? `<button class="link sup" data-act="delete">Supprimer</button>` : "<span></span>"}
       <span style="display:flex;gap:8px"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="save">Enregistrer</button></span>
     </div></div></div>`;
 }
@@ -1486,6 +1530,17 @@ function readForm() {
 }
 
 function closeForm() { $("#modal").innerHTML = ""; form = null; popup = null; }
+
+// Erreur de saisie : sous le champ concerné (le toast apparaissait loin, par-dessus un autre champ)
+function champErreur(k, msg) {
+  const champ = $("#f_" + k), bloc = champ && champ.closest(".field");
+  if (!bloc) return toast(msg);
+  bloc.classList.add("err");
+  (bloc.querySelector(".ferr") || bloc.appendChild(Object.assign(document.createElement("div"), { className: "ferr" }))).textContent = msg;
+  champ.scrollIntoView({ block: "center", behavior: "smooth" });
+  champ.focus({ preventScroll: true });
+  vibre("suppr");
+}
 
 // Fermer un formulaire modifié : on demande d'abord (la saisie était perdue sans prévenir)
 function formModifie() {
@@ -1515,7 +1570,7 @@ function garderForm() {
 let popup = null; // { kind, id, menu }
 function ouvrirPopup(kind, id) { popup = { kind, id, menu: false }; afficherPopup(); }
 const btnPop = (act, ic, label, cls) => `<button class="pb ${cls || ""}" data-act="${act}"><i>${ic}</i>${label}</button>`;
-const lienPop = (url, ic, label, cls) => `<a class="pb ${cls || ""}" href="${esc(url)}" target="_blank" rel="noopener"><i>${ic}</i>${label}</a>`;
+const lienPop = (url, ic, label, cls) => `<a class="pb ${cls || ""}" href="${esc(lienSur(url))}" target="_blank" rel="noopener"><i>${ic}</i>${label}</a>`;
 
 function afficherPopup() {
   if (!popup) return;
@@ -1585,11 +1640,11 @@ let popupCoche = "";
 async function statutPop(statut, message, fermer) {
   const ev = S.evts.find(x => x.id === popup.id);
   const avant = ev.statut || "";
-  const saved = await call("saveEvt", Object.assign({}, ev, { statut }));
-  Object.assign(ev, saved); render(); vibre("ok");
+  ev.statut = statut; ecrireChamps("evts", ev, { statut });
+  render(); vibre("ok");
   // la carte disparaît quand on ferme : on laisse quelques secondes pour annuler
-  toast(message, fermer ? async () => {
-    Object.assign(ev, await call("saveEvt", Object.assign({}, ev, { statut: avant })));
+  toast(message, fermer ? () => {
+    ev.statut = avant; ecrireChamps("evts", ev, { statut: avant });
     render(); toast("Remis dans les à venir");
   } : undefined);
   if (fermer) closeForm(); else afficherPopup();
@@ -1598,14 +1653,17 @@ async function statutPop(statut, message, fermer) {
 async function saveForm(btn) {
   const o = readForm();
   const K = KINDS[form.kind];
-  if (!o[K.req]) return toast(K.vide);
-  if (form.kind === "evt" && o.debut && o.fin && o.fin < o.debut) return toast("La fin est avant le début");
+  if (!o[K.req]) return champErreur(K.req, K.vide);
+  if (form.kind === "evt" && o.debut && o.fin && o.fin < o.debut) return champErreur("fin", "La fin est avant le début");
   if (form.kind === "evt" && !o.niveau) o.niveau = niveauPrix(o.prix);
   // adresse modifiée : on recalcule la position et la ville
   if (form.kind === "adr" && o.adresse !== String(form.base.adresse || "")) { o.lat = ""; o.lng = ""; o.ville = ""; }
   if (form.kind === "src") {
-    if (!o.lien) return toast("Ajoute le lien du site");
+    if (!o.lien) return champErreur("lien", "Ajoute le lien du site");
     if (!/^https?:\/\//i.test(o.lien)) o.lien = "https://" + o.lien;
+    let hote = "";
+    try { hote = new URL(o.lien).hostname; } catch (e) { /* pas un lien */ }
+    if (!/\.[a-z]{2,}$/i.test(hote) || /\s/.test(o.lien)) return champErreur("lien", "Ce lien n’a pas l’air valide");
     if (!o.cat) o.cat = "Autres";
   }
   btn.disabled = true; btn.textContent = "…";
@@ -1614,6 +1672,8 @@ async function saveForm(btn) {
     const arr = S[K.arr];
     const i = arr.findIndex(x => x.id === saved.id);
     if (i >= 0) arr[i] = saved; else arr.push(saved);
+    // événement lointain : on déplie « ce qui commence plus tard » pour le voir tout de suite
+    if (form.kind === "evt" && saved.debut > addDays(today(), 7)) S.later = true;
     closeForm(); render(); vibre("ok"); toast("Enregistré");
   } catch (e) { btn.disabled = false; btn.textContent = "Enregistrer"; }
 }
@@ -1748,8 +1808,7 @@ function openSettings() {
       <div id="imp"></div></div>
     <div class="lbl" style="margin-top:22px">Compte</div>
     <div class="card"><div class="compte"><span class="meta">Connecté : ${esc(S.compte)}</span><button class="btn sm" data-act="logout">Se déconnecter</button></div>
-      <div class="compte" style="margin-top:6px"><span class="meta">Synchro</span><span id="sync" class="sync" hidden></span></div>
-      <div class="meta" style="margin-top:6px">Lecture des liens : ${LECTEUR_URL ? "branchée" : "pas encore branchée (remplissage à la main)"}</div></div>` : ""}
+      ${MODE_DEMO ? "" : `<div class="compte" style="margin-top:6px"><span class="meta">Synchro</span><span id="sync" class="sync" hidden></span></div>`}</div>` : ""}
     <div class="version">Version ${VERSION.replace("v", "")}</div>
     <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
   </div></div>`;
@@ -1784,7 +1843,8 @@ async function exporter(btn) {
     await telechargerClasseur(wb, NOM_APPLI);
     toast("Fichier téléchargé");
   } catch (e) {
-    toast("Export impossible : " + (e && e.message || e));
+    console.error(e);
+    toast(/ExcelJS/.test(e && e.message) ? "Pas de réseau : l’outil Excel n’a pas pu être chargé" : "Export impossible, réessaie");
   } finally { btn.disabled = false; btn.textContent = "Exporter"; }
 }
 
@@ -1841,14 +1901,20 @@ function cibleImport(s) {
 // Accepte 2026-10-20, 20/10/2026 ou un numéro de série Excel.
 function dateIso(v) {
   if (v === "" || v === null || v === undefined) return "";
-  if (typeof v === "number") return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10);
+  if (v instanceof Date) return isNaN(v) ? "" : v.toISOString().slice(0, 10);
+  if (typeof v === "number") return isFinite(v) ? new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10) : "";
   const s = String(v).trim();
-  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return m[0];
-  m = s.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$/);
-  if (!m) return "";
-  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
-  return y + "-" + String(m[2]).padStart(2, "0") + "-" + String(m[1]).padStart(2, "0");
+  let y, mo, d, m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) [, y, mo, d] = m.map(Number);
+  else {
+    m = s.match(/^(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})$/);
+    if (!m) return "";
+    [d, mo, y] = [+m[1], +m[2], +m[3] < 100 ? 2000 + +m[3] : +m[3]];
+  }
+  // date impossible (20/13/2026, 31/02…) : refusée plutôt qu'affichée « 20 undefined »
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return "";
+  return y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0");
 }
 
 function rowToObj(T, row) {
@@ -1886,13 +1952,15 @@ function rowToObj(T, row) {
 function fusion(T, rows, simuler, aEcrire) {
   const data = S[T.arr].map(o => Object.assign({}, o));
   const parId = {}, parNom = {};
-  data.forEach((r, i) => { parId[r.id] = i; parNom[nomCle(r[T.keys[1]])] = i; });
+  // ligne sans ID : même nom ET même adresse (ou même début) ; deux adresses d'une même enseigne restent deux
+  const cle = r => nomCle(r[T.keys[1]]) + "|" + (T === ADRESSES ? nomCle(r.adresse) : T === EVTS ? String(r.debut || "") : "");
+  data.forEach((r, i) => { parId[r.id] = i; parNom[cle(r)] = i; });
   const touches = new Set();
   let ajout = 0, maj = 0, cree = Date.now();
   rows.forEach(row => {
     const o = rowToObj(T, row);
     if (!o) return;
-    const i = o.id && parId[o.id] !== undefined ? parId[o.id] : parNom[nomCle(o[T.keys[1]])];
+    const i = o.id && parId[o.id] !== undefined ? parId[o.id] : parNom[cle(o)];
     if (i !== undefined) {
       T.keys.forEach(k => { if (k !== "id" && k in o && o[k] !== "") data[i][k] = o[k]; });
       touches.add(i);
@@ -1913,7 +1981,7 @@ function fusion(T, rows, simuler, aEcrire) {
       T.keys.forEach(k => { full[k] = o[k] === undefined || o[k] === null ? "" : o[k]; });
       full.cree = cree++;
       data.push(full);
-      parId[full.id] = parNom[nomCle(full[T.keys[1]])] = data.length - 1;
+      parId[full.id] = parNom[cle(full)] = data.length - 1;
       touches.add(data.length - 1);
       ajout++;
     }
@@ -1941,11 +2009,12 @@ function importer(sheets, simuler) {
   if (!simuler) {
     if (nouvellesNotes) { S.notes = S.notes ? S.notes + "\n\n" + res.notes : res.notes; call("saveNotes", S.notes); }
     // envoi par paquets (Firestore accepte 500 écritures par paquet)
+    res.envois = [];
     if (MODE_DEMO) sauverDemo();
     else for (let i = 0; i < aEcrire.length; i += 400) {
       const lot = writeBatch(db);
       aEcrire.slice(i, i + 400).forEach(([arr, o]) => lot.set(doc(coll(arr), String(o.id)), o));
-      lot.commit().catch(erreurEcriture);
+      res.envois.push(lot.commit());
     }
   }
   res.nouvellesNotes = !!nouvellesNotes;
@@ -1976,16 +2045,24 @@ async function importFile(file) {
         ${r.ignores.length ? "<br>Onglets ignorés : " + r.ignores.map(esc).join(", ") : ""}</div>
       <div class="actions"><button class="btn primary" data-act="imp-ok">Importer</button></div>`;
   } catch (e) {
-    box.innerHTML = '<div class="infos">Impossible de lire ce fichier (' + esc(e && e.message || e) + ").</div>";
+    // ExcelJS pas chargé = réseau, pas la faute du fichier
+    box.innerHTML = '<div class="infos">' + (/ExcelJS/.test(e && e.message) ? "Pas de réseau : l’outil Excel n’a pas pu être chargé." : "Impossible de lire ce fichier : est-ce bien un .xlsx ?") + '</div>';
   }
 }
 
-function confirmImport(btn) {
+// « Import terminé » seulement quand le serveur a tout reçu. Hors ligne, l'envoi attend le
+// réseau : au bout de 8 s on le dit, plutôt que de faire croire que c'est fini.
+async function confirmImport(btn) {
   if (!importEnAttente) return;
   btn.disabled = true; btn.textContent = "Import…";
-  importer(importEnAttente, false);
+  const r = importer(importEnAttente, false);
   importEnAttente = null;
-  suggest(); closeForm(); render(); toast("Import terminé");
+  suggest(); closeForm(); render();
+  const fini = await Promise.race([
+    Promise.all(r.envois || []).then(() => "ok", e => { console.error(e); return "ko"; }),
+    new Promise(ok => setTimeout(() => ok("attente"), 8000))
+  ]);
+  toast({ ok: "Import terminé", ko: "L’import n’a pas pu être enregistré en entier : réessaie", attente: "Import gardé sur l’appareil, envoi en cours…" }[fini]);
 }
 
 /* ---------- 7. Clics et démarrage ---------- */
@@ -2009,7 +2086,7 @@ document.addEventListener("click", async e => {
   if (act === "close-bg" && e.target !== el) return;
   switch (act) {
     case "login": seConnecter(el); break;
-    case "logout": if (MODE_DEMO) break; closeForm(); S.pret = false; signOut(auth); break;
+    case "logout": if (MODE_DEMO) { toast("Pas de compte en mode démo"); break; } closeForm(); S.pret = false; seDeconnecter(); break;
     case "export": exporter(el); break;
     case "f": S.f[el.dataset.k] = el.dataset.v; suggest(); render(true); break;
     case "ef": S.ef[el.dataset.k] = el.dataset.v; render(true); break;
@@ -2030,13 +2107,14 @@ document.addEventListener("click", async e => {
     case "acol": ouvrirFeuilleCol(el.dataset.k); break;
     case "acol-tri": S.atri = { k: feuilleCol.k, s: +el.dataset.v }; afficherFeuilleCol(); break;
     case "acol-val": { const v = el.dataset.v, s = feuilleCol.sel; feuilleCol.sel = s.includes(v) ? s.filter(x => x !== v) : s.concat(v); afficherFeuilleCol(); break; }
-    case "acol-vide": feuilleCol.sel = []; S.atri = { k: "nom", s: 1 }; afficherFeuilleCol(); break;
+    // seulement cette colonne (les filtres des autres colonnes restent)
+    case "acol-vide": feuilleCol.sel = []; if (S.atri.k === feuilleCol.k) S.atri = { k: "nom", s: 1 }; afficherFeuilleCol(); break;
     case "acol-ok": S.acol[feuilleCol.fk] = feuilleCol.sel; feuilleCol = null; closeForm(); render(); break;
     case "acol-raz": S.acol[el.dataset.k] = []; render(); break;
     case "pop-menu": popup.menu = !popup.menu; afficherPopup(); break;
     case "pop-edit": { const { kind, id: pid } = popup; popup = null; openForm(kind, S[KINDS[kind].arr].find(x => x.id === pid)); break; }
     case "pop-del": { const { kind, id: pid } = popup; closeForm(); supprimer(kind, pid); break; }
-    case "pop-resa": popupCoche = "pop-resa"; statutPop(reserve(S.evts.find(x => x.id === popup.id)) ? "À voir" : "Réservé", "Statut mis à jour"); break;
+    case "pop-resa": popupCoche = "pop-resa"; { const r = reserve(S.evts.find(x => x.id === popup.id)); statutPop(r ? "À voir" : "Réservé", r ? "Plus marqué comme réservé" : "Marqué comme réservé"); } break;
     case "pop-fait": statutPop("Fait", "Noté comme fait", true); break;
     case "pop-avoir": statutPop("À voir", "Remis dans les à venir"); break;
     case "pop-pin": {
@@ -2049,36 +2127,21 @@ document.addEventListener("click", async e => {
       popupCoche = "pop-faitidee";
       const i = S.idees.find(x => x.id === popup.id);
       i.derniere = i.derniere === today() ? "" : today();
-      await call("saveIdee", i);
+      ecrireChamps("idees", i, { derniere: i.derniere });
       render(); vibre("ok"); toast(i.derniere ? "Noté : fait aujourd’hui" : "Date retirée"); afficherPopup(); break;
     }
-    case "apin": togglePinAdr(id); break;
     case "locate": locate(el); break;
     case "parse-texte": completerTexte(el); break;
     case "pin": togglePin(id); break;
     case "edit-idee": openForm("idee", S.idees.find(x => x.id === id)); break;
     case "new-idee": openForm("idee", { avec: S.f.avec }); break;
-    case "edit-evt": openForm("evt", S.evts.find(x => x.id === id)); break;
     case "new-evt": openForm("evt", { statut: "À voir" }); break;
-    case "ev-done": {
-      const ev = S.evts.find(x => x.id === id);
-      el.disabled = true;
-      const saved = await call("saveEvt", Object.assign({}, ev, { statut: "Fait" }));
-      Object.assign(ev, saved); render(); vibre("ok"); toast("Noté comme fait"); break;
-    }
-    case "ev-resa": {
-      // bascule « À voir » <-> « Réservé » ; l'heure se met dans la fiche
-      const ev = S.evts.find(x => x.id === id);
-      const saved = await call("saveEvt", Object.assign({}, ev, { statut: reserve(ev) ? "À voir" : "Réservé" }));
-      Object.assign(ev, saved); render();
-      toast(reserve(ev) ? "Réservé : ajoute l’heure dans la fiche si tu veux" : "Plus marqué comme réservé"); break;
-    }
     case "reg": {
       // vue de départ : enregistrée, et appliquée tout de suite
       S.reglages[el.dataset.k] = el.dataset.v;
       if (el.dataset.k === "vueIdees") S.mode = el.dataset.v; else S.view = el.dataset.v;
       el.parentElement.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === el));
-      sauverReglages(); render(); break;
+      sauverReglages(); render(); toast("Vue de départ enregistrée"); break;
     }
     case "calmode": setCalMode(el.dataset.v); render(); break;
     case "fopen": S.fopen[el.dataset.v] = !S.fopen[el.dataset.v]; render(); break;
@@ -2096,7 +2159,7 @@ document.addEventListener("click", async e => {
     case "open-notes": closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); break;
     case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); window.scrollTo(0, 0); break;
     case "themes": openThemes(); break;
-    case "ameliorations": NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations); break;
+    case "ameliorations": NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations, "Améliorations"); break;
     case "vibre": {
       try { localStorage.setItem("qf-vibre", vibreOn() ? "non" : "oui"); } catch (err) { /* stockage bloqué */ }
       el.querySelector(".interr").classList.toggle("on", vibreOn());
@@ -2110,6 +2173,7 @@ document.addEventListener("click", async e => {
     case "copy-prompt": copyPrompt(); break;
     case "set-theme": setTheme(el.dataset.k, el.dataset.v); break;
     case "imp-ok": confirmImport(el); break;
+    case "cal-today": S.calDay = today(); setCalMode(S.calMode); render(); break;
     case "cal-prev": shiftCal(-1); render(); break;
     case "cal-next": shiftCal(1); render(); break;
     case "day": S.calDay = el.dataset.v; render(); break;
@@ -2118,6 +2182,11 @@ document.addEventListener("click", async e => {
     case "tri": S.tri = el.dataset.v; render(); break;
     case "filt": S.filt = !S.filt; render(); break;
     case "reessayer": location.reload(); break;
+    case "carte-retry": render(); break;
+    case "sanspos": {
+      const noms = adrVisibles().filter(a => !aPos(a)).map(a => a.nom);
+      toast("Sans position : " + noms.slice(0, 3).join(", ") + (noms.length > 3 ? "…" : "")); break;
+    }
     case "save": saveForm(el); break;
     case "delete": deleteForm(el); break;
     case "close": case "close-bg": fermerForm(); break;
@@ -2133,6 +2202,8 @@ document.addEventListener("input", e => {
   if (e.target.closest("#pform") && e.target.id !== "p_out") majPrompt();
   if (e.target.id === "q") { S.q = e.target.value; $("#items").innerHTML = renderItems(); }
   if (e.target.id === "notes") noteChanged(e.target.value);
+  const err = e.target.closest(".field.err");
+  if (err) { err.classList.remove("err"); err.querySelector(".ferr")?.remove(); }
 });
 // Quitter l'appli (ou passer en arrière-plan sur le téléphone) enregistre les notes tout de suite.
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveNotesNow(); });

@@ -1,5 +1,16 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.6.0 — 2026-11-18
+Correctifs de l'audit, étape 2 (gains rapides).
+- Bouton d'ajout : une icône + en haut des 3 onglets (Idées compris, en Tirage comme en Liste) ; plus de bouton flottant.
+- Fermer un formulaire modifié demande « Abandonner les modifications ? ».
+- « Fait » sur un événement : bouton Annuler pendant quelques secondes.
+- Vue Liste des idées : toucher une idée ouvre sa fiche (comme en Tirage). Nouveau champ « Dernière fois » dans le formulaire.
+- Les boutons Annuler / Enregistrer restent visibles en bas des formulaires.
+- Événement sans image (thème Suisse) : fond teinté de la couleur du type avec son icône, au lieu d'un rectangle gris.
+- Correctifs : fin avant le début refusée ; numéros des jours plus cachés en vue Semaine ; le bouton « Lire » ne devient plus « Ajouter » ; pas de rechargement automatique pendant la frappe (Notes, Améliorations, champ actif).
+- Hors ligne plus solide : les pages d'erreur ne sont plus gardées en copie, et les bibliothèques (Firebase, carte, Excel) restent en mémoire d'une version à l'autre.
+
 ## v1.5.3 — 2026-11-09
 - Paramètres › Améliorations : bloc-notes libre pour noter mes idées d'amélioration, synchronisé entre le téléphone et le PC, avec un bouton Copier.
 

@@ -26,7 +26,7 @@ import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } fro
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.5.3";
+const VERSION = "v1.6.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -582,6 +582,19 @@ const EMO_CAT = { Culture: "🏛️", Sortie: "🍹", Sport: "🏃", Cuisine: "�
   Maison: "🏠", Nature: "🌿", Jeux: "🎲", Projets: "🗺️" };
 const EMO_TYPE = { Expo: "🖼️", Ciné: "🎬", "Concert / Festival": "🎶", Concert: "🎶", Festival: "🎶", Spectacle: "🎭",
   Visite: "🧭", Atelier: "✂️", Autre: "✨" };
+// Icônes au trait des types (thème Suisse : posées sur le fond teinté quand il n'y a pas d'image)
+const svgT = d => `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC_TYPE = {
+  Expo: svgT('<path d="M8.5 7L12 3.5 15.5 7"/><rect x="3.5" y="7" width="17" height="13" rx="1"/><rect x="6.5" y="10" width="11" height="7"/>'),
+  Ciné: svgT('<rect x="3" y="9" width="18" height="11" rx="1.5"/><path d="M3 9l2.5-5 15.5 2-1 3M8 4.5L10 9M13.5 5.2L15.5 9"/>'),
+  Concert: svgT('<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+  Spectacle: svgT('<path d="M5 4h14v7a7 7 0 0 1-14 0z"/><path d="M9 9h.01M15 9h.01M9.5 13.5a3.5 3.5 0 0 0 5 0"/>'),
+  Visite: svgT('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
+  Atelier: svgT('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5L20 18M8 16.5L20 6"/>'),
+  Autre: svgT('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>')
+};
+IC_TYPE["Concert / Festival"] = IC_TYPE.Festival = IC_TYPE.Concert;
+const typeIc = t => `<span class="cic">${IC_TYPE[t] || IC_TYPE.Autre}</span>`;
 const catEmo = c => EMO_CAT[c] || "💡";
 
 // Petites illustrations plates multicolores des catégories d'idées (thèmes Suisse).
@@ -617,6 +630,7 @@ const ICON = {
   // mini pop-up
   dots: svg('<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>'),
   x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   ouvrir: svg('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
   iti: svg('<path d="M3 11l18-8-8 18-2-8z"/>'),
@@ -683,7 +697,7 @@ function renderIdees() {
       ["Prix", "budget", PRIX_CHOIX, S.f, null, 5]]) +
     (urgents.length ? `<div class="alert"><div class="eyebrow">À ne pas rater</div>${urgents.map(e =>
       `<div class="ln"><span>${esc(e.titre)}</span><strong>${esc(e.st.label)}</strong></div>`).join("")}</div>` : "");
-  return `<section class="hero"><h2>On fait quoi ${quand}&nbsp;?</h2>${btnReglages()}</section>` +
+  return `<section class="hero"><h2>On fait quoi ${quand}&nbsp;?</h2>${btnAjout("new-idee")}${btnReglages()}</section>` +
     (S.mode === "liste" ? renderListe(seg, apres) : renderTirage(seg, apres));
 }
 
@@ -721,11 +735,14 @@ const basculeVue = (act, cur, vues) => `<div class="modebar"><div class="seg">${
 // Titre de page (v1.5.0 : il remplace l'ancien bandeau du haut) avec, à droite,
 // le bouton « + Add » qui déplie le cadre d'ajout, puis le bouton des Paramètres.
 // actAdd : action à lancer à la place (ex. Radar → ajouter un site)
+// Bouton d'ajout : icône + seule, au même endroit sur les 3 onglets (v1.6.0)
+const btnAjout = (act, ouvert, zone) => `<button class="addbtn ic ${ouvert ? "on" : ""}" data-act="${act}" data-v="${zone || ""}"
+  ${act === "add-open" ? `aria-expanded="${ouvert}"` : ""} title="${ouvert ? "Fermer" : "Ajouter"}" aria-label="${ouvert ? "Fermer" : "Ajouter"}">${ouvert ? ICON.x : ICON.plus}</button>`;
 const btnReglages = () => `<button class="gear" data-act="settings" title="Paramètres" aria-label="Paramètres">${ICON.gear}</button>`;
 function titrePage(zone, titre, compte, actAdd) {
   const ouvert = !actAdd && !!S.addOpen[zone];
   return `<div class="ptitle"><h2>${titre}</h2>${compte ? `<span class="pcount">${esc(compte)}</span>` : ""}
-    <button class="addbtn ${ouvert ? "on" : ""}" data-act="${actAdd || "add-open"}" data-v="${zone}" aria-expanded="${ouvert}">${ouvert ? "× Fermer" : "<b>+</b> Add"}</button>${btnReglages()}</div>`;
+    ${btnAjout(actAdd || "add-open", ouvert, zone)}${btnReglages()}</div>`;
 }
 // Cadre d'ajout : coller un lien (lu automatiquement) ou remplir à la main
 function blocAjout(zone, titre, idChamp, aide, actLire, idBtn, actMain) {
@@ -889,7 +906,7 @@ function evCard(e) {
   const [ic, quand] = dateLigne(e);
   const p = progression(e);
   return `<article class="card evc ${reserve(e) ? "reserve" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
-    <div class="cover" data-t="${esc(e.type)}"><span class="cemo">${typeEmo(e.type)}</span>${imageEvt(e)}
+    <div class="cover" data-t="${esc(e.type)}"><span class="cemo">${typeEmo(e.type)}</span>${typeIc(e.type)}${imageEvt(e)}
       <div class="bds">${badges(e)}</div>
       <div class="tags">${tagsEvt(e)}</div>
     </div>
@@ -906,7 +923,7 @@ function evCard(e) {
 function evLigne(e) {
   const [ic, quand] = dateLigne(e);
   return `<div class="item evl ${reserve(e) ? "reserve" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
-    <div class="th" data-t="${esc(e.type)}"><span>${typeEmo(e.type)}</span>${imageEvt(e)}</div>
+    <div class="th" data-t="${esc(e.type)}"><span>${typeEmo(e.type)}</span>${typeIc(e.type)}${imageEvt(e)}</div>
     <div class="tx"><div class="tags">${tagsEvt(e)}</div><b>${esc(e.titre || "(sans titre)")}</b><div class="quand">${ic}<span>${esc(quand)}</span></div><div class="meta">${esc(lieuPrix(e))}</div></div>
     <div class="dr">${badges(e)}</div></div>`;
 }
@@ -936,8 +953,7 @@ function renderListe(seg, apres) {
       ${ligne("Afficher", "pin", ["Toutes", "Épinglées"], o => o === "Épinglées" ? "📌" : "")}
       ${actif ? `<button class="link" data-act="lf-reset">Tout réinitialiser</button>` : ""}
     </div>` : ""}
-    <div id="items">${renderItems()}</div>
-    <button class="btn primary fab" data-act="new-idee">+ Nouvelle idée</button>`;
+    <div id="items">${renderItems()}</div>`;
 }
 
 // Catégorie d'un groupe : la plus fréquente parmi toutes ses idées.
@@ -952,7 +968,7 @@ function renderItems() {
   const items = S.idees.filter(i => matches(i) && lfMatch(i) && (!q || (i.nom + " " + grp(i)).toLowerCase().includes(q)));
   if (!items.length) return '<div class="empty">Aucune idée pour ces filtres.</div>';
   const nom = (a, b) => String(a.nom).localeCompare(String(b.nom), "fr");
-  const ligne = (i, cls, avecGroupe) => { const on = epingle(i); return `<div class="item li ${cls || ""}" data-act="edit-idee" data-id="${esc(i.id)}"><div class="emo" data-c="${esc(i.cat)}">${catEmo(i.cat)}</div>${catIllu(i.cat)}
+  const ligne = (i, cls, avecGroupe) => { const on = epingle(i); return `<div class="item li ${cls || ""}" data-act="idee-pop" data-id="${esc(i.id)}"><div class="emo" data-c="${esc(i.cat)}">${catEmo(i.cat)}</div>${catIllu(i.cat)}
       <div class="txt">${esc(i.nom)}${avecGroupe && grp(i) ? `<span class="gm">${esc(grp(i))}</span>` : ""}</div>
       <button class="pact ${on ? "on" : ""}" data-act="pin" data-id="${esc(i.id)}" title="${on ? "Désépingler" : "Épingler"}" aria-label="${on ? "Désépingler" : "Épingler"} ${esc(i.nom)}" aria-pressed="${on}">${ICON.pin}</button></div>`; };
 
@@ -1195,7 +1211,7 @@ async function extractAdr(text) {
     openForm("adr", out, infos);
   } catch (e) {
     openForm("adr", { lien: url, statut: "À tester" }, ["Lecture impossible : complète à la main."]);
-  } finally { if (btn) { btn.disabled = false; btn.textContent = "Ajouter"; } }
+  } finally { if (btn) { btn.disabled = false; btn.textContent = "Lire"; } }
 }
 
 /* ---------- Radar : les sites à surveiller ---------- */
@@ -1376,7 +1392,7 @@ const F_IDEE = [
   ["nom", "Activité", "text"], ["cat", "Catégorie", "cat"], ["groupe", "Groupe (facultatif)", "groupe"], ["avec", "Avec qui", "checks", "avec"],
   ["duree", "Durée", "select", "duree", "half"], ["lieu", "Lieu", "select", "lieu", "half"],
   ["ie", "Intérieur / extérieur", "select", "ie", "half"], ["budget", "Prix (0 à 3)", "select", "budget", "half"],
-  ["energie", "Énergie", "select", "energie", "half"],
+  ["energie", "Énergie", "select", "energie", "half"], ["derniere", "Dernière fois", "date", "", "half"],
   ["notes", "Notes", "textarea"]
 ];
 const F_EVT = [
@@ -1461,6 +1477,29 @@ function readForm() {
 
 function closeForm() { $("#modal").innerHTML = ""; form = null; popup = null; }
 
+// Fermer un formulaire modifié : on demande d'abord (la saisie était perdue sans prévenir)
+function formModifie() {
+  if (!form || !$("#f_" + form.fields[0][0])) return false;
+  const o = readForm();
+  const n = (v, type) => type === "checks" ? list(v).sort().join() : String(v ?? "").trim();
+  return form.fields.some(([k, , type]) => n(o[k], type) !== n(form.base[k], type));
+}
+function fermerForm() {
+  if (!formModifie()) return closeForm();
+  const foot = $("#modal .sheet .foot");
+  if (!foot || foot.dataset.avant) return;
+  foot.dataset.avant = foot.innerHTML;
+  foot.classList.add("abandon");
+  foot.innerHTML = `<span>Abandonner les modifications ?</span>
+    <span style="display:flex;gap:8px"><button class="btn" data-act="garder">Continuer</button><button class="btn danger" data-act="abandon">Abandonner</button></span>`;
+  foot.scrollIntoView({ block: "nearest" });
+}
+function garderForm() {
+  const foot = $("#modal .sheet .foot");
+  if (!foot || !foot.dataset.avant) return;
+  foot.innerHTML = foot.dataset.avant; delete foot.dataset.avant; foot.classList.remove("abandon");
+}
+
 /* ---------- mini pop-up de présentation (toucher une carte ou une ligne) ---------- */
 // Les actions courantes en gros boutons ; Modifier et Supprimer rangés dans le menu « ⋯ ».
 let popup = null; // { kind, id, menu }
@@ -1476,7 +1515,7 @@ function afficherPopup() {
   let vignette, kicker = "", etiquettes = "", infos = [], notes = "", btns = [];
   if (popup.kind === "evt") {
     const e = Object.assign({ st: evState(o) }, o);
-    vignette = `<div class="pimg" data-t="${esc(e.type)}"><span>${typeEmo(e.type)}</span>${imageEvt(e)}</div>`;
+    vignette = `<div class="pimg" data-t="${esc(e.type)}"><span>${typeEmo(e.type)}</span>${typeIc(e.type)}${imageEvt(e)}</div>`;
     kicker = e.type ? `<span class="emoji garde">${typeEmo(e.type)} </span>${esc(e.type)}` : "";
     etiquettes = badges(e);
     const [ic, quand] = dateLigne(e);
@@ -1535,8 +1574,14 @@ let popupCoche = "";
 // Change le statut d'un événement depuis le pop-up
 async function statutPop(statut, message, fermer) {
   const ev = S.evts.find(x => x.id === popup.id);
+  const avant = ev.statut || "";
   const saved = await call("saveEvt", Object.assign({}, ev, { statut }));
-  Object.assign(ev, saved); render(); vibre("ok"); toast(message);
+  Object.assign(ev, saved); render(); vibre("ok");
+  // la carte disparaît quand on ferme : on laisse quelques secondes pour annuler
+  toast(message, fermer ? async () => {
+    Object.assign(ev, await call("saveEvt", Object.assign({}, ev, { statut: avant })));
+    render(); toast("Remis dans les à venir");
+  } : undefined);
   if (fermer) closeForm(); else afficherPopup();
 }
 
@@ -1544,6 +1589,7 @@ async function saveForm(btn) {
   const o = readForm();
   const K = KINDS[form.kind];
   if (!o[K.req]) return toast(K.vide);
+  if (form.kind === "evt" && o.debut && o.fin && o.fin < o.debut) return toast("La fin est avant le début");
   if (form.kind === "evt" && !o.niveau) o.niveau = niveauPrix(o.prix);
   // adresse modifiée : on recalcule la position et la ville
   if (form.kind === "adr" && o.adresse !== String(form.base.adresse || "")) { o.lat = ""; o.lng = ""; o.ville = ""; }
@@ -1602,7 +1648,7 @@ async function extract(text) {
     openForm("evt", Object.assign({ statut: "À voir", avec: "" }, out), (infos || []).filter(i => !/^Film : fin/.test(i)), bloque);
   } catch (e) {
     openForm("evt", { lien: url, statut: "À voir" }, ["Lecture impossible : colle le texte de la page ci-dessous, ou complète à la main."], true);
-  } finally { if (btn) { btn.disabled = false; btn.textContent = "Ajouter"; } }
+  } finally { if (btn) { btn.disabled = false; btn.textContent = "Lire"; } }
 }
 
 // Ne remplit que les cases vides ; renvoie les noms de ce qui a été ajouté.
@@ -2067,7 +2113,9 @@ document.addEventListener("click", async e => {
     case "filt": S.filt = !S.filt; render(); break;
     case "save": saveForm(el); break;
     case "delete": deleteForm(el); break;
-    case "close": case "close-bg": closeForm(); break;
+    case "close": case "close-bg": fermerForm(); break;
+    case "abandon": closeForm(); break;
+    case "garder": garderForm(); break;
   }
 });
 document.addEventListener("change", e => {
@@ -2084,7 +2132,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) saveN
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "url") extract(e.target.value);
   if (e.key === "Enter" && e.target.id === "aurl") extractAdr(e.target.value);
-  if (e.key === "Escape" && (form || popup)) closeForm();
+  if (e.key === "Escape" && (form || popup)) fermerForm();
 });
 
 // Le « gardien » hors ligne (service worker) : garde une copie des fichiers de l'appli,
@@ -2105,7 +2153,10 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
   let dejaRecharge = false;
   const recharger = () => {
     if (dejaRecharge) return;
-    if (form || $("#modal").innerHTML) return setTimeout(recharger, 3000);
+    // Aussi pendant la frappe : Notes, Améliorations (enregistrées avec un léger retard) ou champ actif
+    const ecrit = document.querySelector(".ni-ecran") || S.tab === "notes"
+      || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+    if (form || $("#modal").innerHTML || ecrit) return setTimeout(recharger, 3000);
     dejaRecharge = true;
     saveNotesNow();
     setTimeout(() => location.reload(), 300);

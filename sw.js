@@ -4,13 +4,21 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "quoi-faire-v1.5.3";
+const CACHE = "quoi-faire-v1.6.0";
+// Bibliothèques à version fixe : cache à part, gardé d'une version à l'autre
+// (sinon une mise à jour suivie d'une ouverture hors ligne bloquait l'appli).
+const LIBS = "quoi-faire-libs";
 
 // Fichiers de l'appli à garder dès l'installation
 const FICHIERS = [
   "./", "index.html", "style.css", "app.js", "champs-mobile.js", "notes-idees.js", "excel-style.js", "firebase-config.js",
-  "manifest.json", "icones/icone.svg", "icones/icone-192.png", "icones/icone-512.png"
+  "manifest.json", "icones/icone.svg", "icones/icone-192.png", "icones/icone-512.png", "icones/icone-maskable-512.png"
 ];
+const FIREBASE = ["app", "auth", "firestore"].map(m => `https://www.gstatic.com/firebasejs/12.4.0/firebase-${m}.js`);
+
+// Ne ranger que les bonnes réponses (une page d'erreur 404/500 pendant un
+// déploiement remplaçait sinon la bonne copie). « opaque » = réponse d'un autre site, illisible mais valable.
+const bonne = rep => rep && (rep.ok || rep.type === "opaque");
 
 // IMPORTANT : GitHub autorise le téléphone à garder chaque fichier 10 minutes
 // sans revérifier. On demande donc toujours au serveur (« reload » / « no-cache ») ;
@@ -19,6 +27,9 @@ self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(CACHE)
       .then(c => c.addAll(FICHIERS.map(f => new Request(f, { cache: "reload" }))))
+      // Firebase pré-chargé si absent ; un échec ici ne bloque pas l'installation
+      .then(() => caches.open(LIBS)).then(c => Promise.all(FIREBASE.map(u =>
+        c.match(u).then(d => d || fetch(u).then(rep => bonne(rep) && c.put(u, rep))).catch(() => {}))))
       .then(() => self.skipWaiting())
   );
 });
@@ -27,7 +38,7 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(noms => Promise.all(noms.filter(n => n !== CACHE).map(n => caches.delete(n))))
+      .then(noms => Promise.all(noms.filter(n => n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
@@ -43,8 +54,7 @@ self.addEventListener("fetch", e => {
   if (FIXES.includes(url.hostname)) {
     e.respondWith(
       caches.match(req).then(copie => copie || fetch(req).then(rep => {
-        const clone = rep.clone();
-        caches.open(CACHE).then(c => c.put(req, clone));
+        if (bonne(rep)) { const clone = rep.clone(); caches.open(LIBS).then(c => c.put(req, clone)); }
         return rep;
       }))
     );
@@ -59,7 +69,7 @@ self.addEventListener("fetch", e => {
   if (url.origin === location.origin) {
     e.respondWith(
       fetch(req.url, { cache: "no-cache" }).then(rep => {
-        if (!url.search) {
+        if (!url.search && bonne(rep)) {
           const clone = rep.clone();
           caches.open(CACHE).then(c => c.put(req, clone));
         }

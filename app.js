@@ -26,7 +26,7 @@ import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } fro
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.6.0";
+const VERSION = "v1.7.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -324,13 +324,13 @@ function ecouter() {
         rerendre();
       }
       premier(arr);
-    }, err => { console.error(err); toast("Accès refusé aux données"); }));
+    }, accesRefuse));
   });
   arrets.push(onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
     majSynchro("donnees", snap.metadata);
     const n = snap.exists() ? String(snap.data().notes || "") : "";
     S.ameliorations = snap.exists() ? String(snap.data().ameliorations || "") : "";
-    NotesIdees.maj(S.ameliorations); // un autre appareil a pu les changer
+    window.NotesIdees?.maj(S.ameliorations); // un autre appareil a pu les changer
     // réglages : ils ne changent pas la vue déjà ouverte, seulement celle du prochain démarrage
     const rg = snap.exists() && snap.data().reglages;
     if (rg) S.reglages = Object.assign({}, REG_DEFAUT, rg);
@@ -340,7 +340,17 @@ function ecouter() {
       if (S.tab === "notes") rerendre();
     }
     premier("donnees");
-  }, err => console.error(err)));
+  }, accesRefuse));
+}
+
+// Les règles de sécurité refusent l'accès (mauvais compte, par ex.) : l'appli restait
+// sur « Chargement… » sans issue. On le dit, avec de quoi changer de compte.
+function accesRefuse(err) {
+  console.error(err);
+  if (S.pret) return toast("Accès refusé aux données");
+  $("#main").innerHTML = `<div class="empty">Accès refusé à tes données.<br>Ce compte Google n’a peut-être pas le droit d’ouvrir l’appli.
+    <div class="actions" style="justify-content:center;margin-top:16px"><button class="btn" data-act="logout">Se déconnecter</button>
+    <button class="btn primary" data-act="reessayer">Réessayer</button></div></div>`;
 }
 
 function demarrerAffichage() {
@@ -1675,29 +1685,21 @@ async function completerTexte(btn) {
 }
 
 /* ---------- 6. Apparence ---------- */
-const THEMES = [
-  { id: "auto", nom: "Automatique", desc: "Suisse le jour, Suisse nuit le soir (selon l’appareil)", sw: ["#f4f3f0", "#ec5a2e", "#141518", "#ff7a4d"] },
-  { id: "suisse", nom: "Suisse", desc: "Papier et orange, épuré", sw: ["#f4f3f0", "#ffffff", "#161616", "#ec5a2e"] },
-  { id: "suissenuit", nom: "Suisse nuit", desc: "Nuit et corail", sw: ["#141518", "#1e2024", "#ededea", "#ff7a4d"] },
-  // Journal : jour ou nuit selon l'appareil, comme « Automatique »
-  { id: "journal", nom: "Journal", desc: "Affiche riso : rose fluo, bleu franc, titres très gras (jour ou nuit selon l’appareil)", sw: ["#fbf8f2", "#0078bf", "#17153a", "#ff48b0"] },
-  { id: "durevie", nom: "Dure Vie", desc: "Encre, pervenche et orange", sw: ["#f4f3f7", "#b3c6f7", "#171520", "#ff641f"] },
-  { id: "pastel", nom: "Pastel", desc: "Doux et arrondi, comme avant", sw: ["#fbf6f1", "#fde4dc", "#fff1d6", "#ec8a72"] },
-  { id: "sombre", nom: "Sombre", desc: "Dure Vie de nuit", sw: ["#121019", "#283463", "#f1eff6", "#ff641f"] }
+// v1.7.0 : style + luminosité, calculés par appliquerTheme() d'index.html (window.QF_STYLES)
+// sw : pastilles d'aperçu (fond, carte, encre, accent)
+const STYLES = [
+  { id: "suisse", nom: "Suisse", sw: ["#f4f3f0", "#ffffff", "#161616", "#ec5a2e"] },
+  { id: "journal", nom: "Journal", sw: ["#fbf8f2", "#0078bf", "#17153a", "#ff48b0"] }
 ];
-const SOMBRE = window.matchMedia("(prefers-color-scheme: dark)");
-function choixTheme() { try { return localStorage.getItem("qf-theme") || "auto"; } catch (e) { return "auto"; } }
-function appliquerTheme() {
-  const c = choixTheme();
-  document.documentElement.dataset.theme = c === "auto" ? (SOMBRE.matches ? "suissenuit" : "suisse")
-    : c === "journal" ? (SOMBRE.matches ? "suissejournalnuit" : "suissejournal") : c;
-}
-// le téléphone passe en mode sombre (le soir, par exemple) : on suit si « Automatique »
-SOMBRE.addEventListener("change", appliquerTheme);
-function setTheme(id) {
-  try { localStorage.setItem("qf-theme", id); } catch (e) { /* stockage indisponible : le thème vaut pour cette fois */ }
+const LUMS = [["auto", "Auto"], ["jour", "Jour"], ["sombre", "Sombre"]];
+const choixStyle = () => qfLire("qf-style", "suisse");
+const choixLum = () => qfLire("qf-lum", "auto");
+// le téléphone passe en mode sombre (le soir, par exemple) : on suit si « Auto »
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", appliquerTheme);
+function setTheme(cle, v) {
+  try { localStorage.setItem(cle, v); } catch (e) { /* stockage indisponible : vaut pour cette fois */ }
   appliquerTheme();
-  document.querySelectorAll(".theme").forEach(b => b.classList.toggle("on", b.dataset.v === id));
+  document.querySelectorAll(`.themes [data-k="${cle}"]`).forEach(b => b.classList.toggle("on", b.dataset.v === v));
 }
 
 /* ---------- Excel : export / import ---------- */
@@ -1710,13 +1712,17 @@ const ligneReglage = (label, k, opts) => `<div class="row"><span class="lbl">${l
 // Choix du thème : un écran à part, ouvert depuis Paramètres
 function openThemes() {
   form = null;
-  const cur = choixTheme();
+  const st = choixStyle(), lum = choixLum();
+  // les pastilles de style passent à la ligne s'il y en a plus tard d'autres
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
     <button class="link" data-act="settings">‹ Paramètres</button>
     <h2>Thème</h2>
-    <div class="themes">${THEMES.map(t => `<button class="theme ${t.id === cur ? "on" : ""}" data-act="set-theme" data-v="${t.id}">
-      <span class="swatch">${t.sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>
-      <span><b>${t.nom}</b><small>${t.desc}</small></span></button>`).join("")}</div>
+    <div class="themes">
+      <div class="row"><span class="lbl">Style</span><div class="chips wrap">${STYLES.map(t =>
+        `<button class="chip ${t.id === st ? "on" : ""}" data-act="set-theme" data-k="qf-style" data-v="${t.id}"><span class="swatch">${t.sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${t.nom}</button>`).join("")}</div></div>
+      <div class="row"><span class="lbl">Luminosité</span><div class="chips">${LUMS.map(([v, l]) =>
+        `<button class="chip ${v === lum ? "on" : ""}" data-act="set-theme" data-k="qf-lum" data-v="${v}">${l}</button>`).join("")}</div></div>
+    </div>
     <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
   </div></div>`;
 }
@@ -1724,7 +1730,7 @@ function openThemes() {
 // Paramètres : thème, vues de départ, Excel (export / import), compte et version
 function openSettings() {
   form = null; importEnAttente = null;
-  const t = THEMES.find(x => x.id === choixTheme()) || THEMES[0];
+  const t = { nom: [(STYLES.find(x => x.id === choixStyle()) || STYLES[0]).nom, LUMS.find(x => x[0] === choixLum())?.[1] || "Auto"].join(" · ") };
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
     <h2>Paramètres</h2>
     <button class="setrow card" data-act="open-notes"><span>Notes</span><span class="meta">Tes notes en vrac ›</span></button>
@@ -2102,7 +2108,7 @@ document.addEventListener("click", async e => {
     case "opened": el.style.opacity = ".45"; break;
     case "prompt": openPrompt(); break;
     case "copy-prompt": copyPrompt(); break;
-    case "set-theme": setTheme(el.dataset.v); break;
+    case "set-theme": setTheme(el.dataset.k, el.dataset.v); break;
     case "imp-ok": confirmImport(el); break;
     case "cal-prev": shiftCal(-1); render(); break;
     case "cal-next": shiftCal(1); render(); break;
@@ -2111,6 +2117,7 @@ document.addEventListener("click", async e => {
     case "lf-reset": S.lf = Object.assign({}, LF_DEFAUT); S.tri = "cat"; render(); break;
     case "tri": S.tri = el.dataset.v; render(); break;
     case "filt": S.filt = !S.filt; render(); break;
+    case "reessayer": location.reload(); break;
     case "save": saveForm(el); break;
     case "delete": deleteForm(el); break;
     case "close": case "close-bg": fermerForm(); break;
@@ -2134,6 +2141,29 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "aurl") extractAdr(e.target.value);
   if (e.key === "Escape" && (form || popup)) fermerForm();
 });
+
+/* ---------- Bouton Retour du téléphone (v1.7.0) ---------- */
+// Sans historique, Retour fermait toute l'appli. Quand une « couche » s'ouvre (fiche, formulaire,
+// Paramètres, Améliorations, écran Notes), on ajoute une étape à l'historique : Retour la ferme.
+// Depuis l'écran principal, Retour quitte l'appli comme avant.
+let coucheEnHisto = false, popIgnores = 0;
+const coucheOuverte = () => !!($("#modal").innerHTML.trim() || document.querySelector(".ni-ecran") || S.tab === "notes");
+function synchroHisto() {
+  const o = coucheOuverte();
+  if (o && !coucheEnHisto) { history.pushState({ qf: 1 }, ""); coucheEnHisto = true; }
+  // couche fermée par un bouton : on retire l'étape ajoutée (sans fermer autre chose)
+  else if (!o && coucheEnHisto) { coucheEnHisto = false; popIgnores++; history.back(); }
+}
+window.addEventListener("popstate", () => {
+  if (popIgnores) { popIgnores--; return; }
+  coucheEnHisto = false;
+  if (document.querySelector(".ni-ecran")) NotesIdees.fermer();
+  else if ($("#modal").innerHTML.trim()) fermerForm(); // formulaire modifié : demande d'abord
+  else if (S.tab === "notes") { saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); }
+  synchroHisto(); // encore une couche (ou la question « Abandonner ? ») : on remet l'étape
+});
+const surveilleCouches = new MutationObserver(synchroHisto);
+[$("#modal"), $("#main"), document.body].forEach(n => surveilleCouches.observe(n, { childList: true }));
 
 // Le « gardien » hors ligne (service worker) : garde une copie des fichiers de l'appli,
 // et installe tout seul les nouvelles versions.
@@ -2164,4 +2194,5 @@ if ("serviceWorker" in navigator && !MODE_DEMO && location.protocol === "https:"
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (avaitUneVersion) recharger(); });
 }
 
+window.qfDemarre = true; // le code a bien été chargé : pas de message « Impossible de charger » (index.html)
 if (MODE_DEMO) demarrerDemo(); else demarrerFirebase();

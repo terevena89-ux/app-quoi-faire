@@ -13,16 +13,28 @@
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@400;500;700;800;900&family=IBM+Plex+Serif:wght@400;500&family=Manrope:wght@400;500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script>
-  // Thème choisi sur cet appareil, appliqué avant l'affichage pour éviter un flash.
-  // « auto » (par défaut) : Suisse si l'appareil est en clair, Suisse nuit s'il est en sombre.
-  (function () {
-    var choix = 'auto';
-    try { choix = localStorage.getItem('qf-theme') || 'auto'; } catch (e) { /* stockage bloqué */ }
-    var sombre = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    // « journal » : Journal le jour, Journal nuit le soir (même principe)
-    document.documentElement.dataset.theme = choix === 'auto' ? (sombre ? 'suissenuit' : 'suisse')
-      : choix === 'journal' ? (sombre ? 'suissejournalnuit' : 'suissejournal') : choix;
-  })();
+  // Thème de cet appareil = un style (Suisse, Journal…) + une luminosité (auto / jour / sombre).
+  // Seul endroit où il se calcule : appliqué ici avant l'affichage (pas de flash), réutilisé par app.js.
+  // Nouveau style : ajouter une ligne dans QF_STYLES (data-theme de jour et de nuit) + son CSS.
+  window.QF_STYLES = { suisse: ['suisse', 'suissenuit'], journal: ['suissejournal', 'suissejournalnuit'] };
+  window.qfLire = function (cle, defaut) { try { return localStorage.getItem(cle) || defaut; } catch (e) { return defaut; } };
+  window.appliquerTheme = function () {
+    var s = qfLire('qf-style', ''), l = qfLire('qf-lum', '');
+    if (!s) { // ancien réglage unique (avant v1.7.0) : on le traduit une fois
+      var a = qfLire('qf-theme', 'auto');
+      s = a === 'journal' ? 'journal' : 'suisse';
+      l = a === 'suisse' || a === 'durevie' || a === 'pastel' ? 'jour' : a === 'suissenuit' || a === 'sombre' ? 'sombre' : 'auto';
+      try { localStorage.setItem('qf-style', s); localStorage.setItem('qf-lum', l); localStorage.removeItem('qf-theme'); } catch (e) { /* stockage bloqué */ }
+    }
+    var st = QF_STYLES[s] || QF_STYLES.suisse;
+    var nuit = l === 'sombre' || (l !== 'jour' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    var h = document.documentElement;
+    h.dataset.theme = st[nuit ? 1 : 0];
+    // barre d'état Android à la couleur du fond
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.content = getComputedStyle(h).getPropertyValue('--bg').trim() || (nuit ? '#141518' : '#f4f3f0');
+  };
+  appliquerTheme();
 </script>
 </head>
 <body>
@@ -36,6 +48,17 @@
 <div id="modal"></div>
 <script src="champs-mobile.js" defer></script>
 <script src="notes-idees.js" defer></script>
-<script type="module" src="app.js"></script>
+<script>
+  // Si l'appli ne démarre pas (Firebase injoignable : 1re ouverture hors ligne, bloqueur…),
+  // on remplace « Chargement… » par un message et un bouton, au lieu d'attendre sans fin.
+  function qfEchec() {
+    var m = document.getElementById('main');
+    if (window.qfDemarre || !m || !/Chargement/.test(m.textContent)) return;
+    m.innerHTML = '<div class="empty">Impossible de charger l’appli.<br>Vérifie ta connexion.' +
+      '<div class="actions" style="justify-content:center;margin-top:16px"><button class="btn primary" onclick="location.reload()">Réessayer</button></div></div>';
+  }
+  setTimeout(qfEchec, 15000);
+</script>
+<script type="module" src="app.js" onerror="qfEchec()"></script>
 </body>
 </html>

@@ -235,69 +235,6 @@ textarea{min-height:70px;resize:vertical}
 .legend .sw.jour{border-radius:3px;box-shadow:inset 0 0 0 1.5px var(--ink);background:transparent}
 .dayhead{font-family:var(--display);font-size:20px;font-weight:700;text-transform:var(--case);letter-spacing:.04em;margin:4px 0 10px}
 .fab{position:fixed;right:16px;bottom:18px;z-index:6;padding:14px 22px;box-shadow:0 8px 22px rgba(255,100,31,.35)}
-/* ---------- thème Sombre : Dure Vie de nuit ---------- */
-[data-theme="sombre"]{color-scheme:dark;--bg:#121019;--card:#1d1a27;--ink:#f1eff6;--on-ink:#121019;--muted:#a39eb1;
-  --line:rgba(255,255,255,.1);--line2:rgba(255,255,255,.24);--peri:#283463;--header:rgba(18,16,25,.85);--hero-line:var(--line2);
-  --focus:rgba(255,100,31,.35);--panel:#0a0910;--panel-line:rgba(255,255,255,.14)}
-[data-theme="sombre"] .evc{border-color:var(--line)}
-[data-theme="sombre"] .hero .eyebrow{color:var(--orange)}
-[data-theme="sombre"] .emo{filter:saturate(.85) brightness(.92)}
-[data-theme="sombre"] .overlay{background:rgba(0,0,0,.6)}
-[data-theme="sombre"] .item:hover{background:rgba(255,255,255,.04)}
-
-/* ---------- thème Pastel : la version douce d'avant ---------- */
-[data-theme="pastel"]{--bg:#fbf6f1;--card:#fff;--ink:#3b3446;--on-ink:#fff;--dark:#3b3446;--muted:#8b8396;--line:#f0e6dd;--line2:#eadfd4;
-  --orange:#ec8a72;--peri:linear-gradient(135deg,#fde4dc,#fff1d6);--sky:#fff3d9;--coral:#cc5446;--case:none;
-  --header:linear-gradient(180deg,#fde7df,#fbf0ea 70%,#fbf6f1);--hero-line:transparent;--focus:rgba(236,138,114,.25);
-  --panel:#fff;--on-panel:#3b3446;--panel-muted:#8b8396;--panel-line:#f0e6dd;--panel-btn:transparent;
-  --display:"Nunito",system-ui,sans-serif;--shadow:0 3px 14px rgba(110,80,60,.08)}
-[data-theme="pastel"] body{font-family:"Nunito",system-ui,sans-serif}
-[data-theme="pastel"] header{border-bottom:0}
-[data-theme="pastel"] h1{font-size:21px;letter-spacing:-.01em}
-[data-theme="pastel"] .sub,[data-theme="pastel"] .lbl,[data-theme="pastel"] .kicker,[data-theme="pastel"] .count,[data-theme="pastel"] .eyebrow,
-[data-theme="pastel"] .badge,[data-theme="pastel"] .field label,[data-theme="pastel"] .dayhead,[data-theme="pastel"] .item .when{letter-spacing:.01em}
-[data-theme="pastel"] .rbtn{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
-[data-theme="pastel"] .rbtn.on{background:#fde6de;color:#9b3f2a}
-[data-theme="pastel"] .tabs{border:0;background:rgba(255,255,255,.6);padding:4px}
-[data-theme="pastel"] .tab.on{background:#fff;color:var(--ink);box-shadow:var(--shadow)}
-[data-theme="pastel"] .hero{margin:0 0 10px;border-radius:16px;padding:12px 14px}
-[data-theme="pastel"] .hero h2{font-size:20px;font-weight:800;letter-spacing:-.01em}
-[data-theme="pastel"] .alert{background:linear-gradient(135deg,#fff1d6,#fde4ea);border-radius:20px}
-[data-theme="pastel"] .alert .ln strong{color:#c0644d}
-[data-theme="pastel"] .chip{border:1.5px solid transparent;background:#fff;font-weight:600;box-shadow:0 1px 4px rgba(110,80,60,.06)}
-[data-theme="pastel"] .chip.on{background:#fde6de;border-color:var(--orange);color:#9b3f2a}
-[data-theme="pastel"] .btn{border:0;background:#f5eee7;border-radius:12px;font-weight:700}
-[data-theme="pastel"] .btn.primary{background:var(--orange);color:#fff}
-[data-theme="pastel"] .btn.danger{background:#fde3e0}
-[data-theme="pastel"] .btn.big{background:var(--orange);color:#fff;box-shadow:var(--shadow)}
-[data-theme="pastel"] .card{border:0;border-radius:16px;box-shadow:var(--shadow)}
-[data-theme="pastel"] .card h3{font-weight:800}
-[data-theme="pastel"] .emo{border-radius:18px}
-[data-theme="pastel"] .pills span{border:0;background:#f5eee7;color:#6d6478;font-weight:600}
-[data-theme="pastel"] .ibtn{border:0;background:#f5eee7;color:#6d6478}
-[data-theme="pastel"] .ibtn:hover{background:#ece3da;color:var(--ink)}
-[data-theme="pastel"] .ibtn.ok,[data-theme="pastel"] .evc .ibtn.ok{background:#ddf3e5;color:#3a8f63}
-[data-theme="pastel"] .evc .ibtn{background:#f5eee7;color:#6d6478}
-[data-theme="pastel"] .cover{height:130px;background:color-mix(in srgb,var(--c) 45%,#fff)}
-[data-theme="pastel"] .cover .shade{background:linear-gradient(180deg,rgba(59,52,70,0) 40%,rgba(59,52,70,.75) 100%)}
-[data-theme="pastel"] .dblock b{font-size:18px}
-[data-theme="pastel"] .badge.urgent{background:var(--orange);color:#fff}
-[data-theme="pastel"] .badge.soon{background:#ddf3e5;color:#3a8f63}
-[data-theme="pastel"] input[type=url],[data-theme="pastel"] input[type=text],[data-theme="pastel"] input[type=search],
-[data-theme="pastel"] input[type=date],[data-theme="pastel"] select,[data-theme="pastel"] textarea{border:1.5px solid var(--line);border-radius:14px}
-[data-theme="pastel"] .item{background:#fff;border:0;border-radius:16px;margin-bottom:6px;padding:10px 12px;box-shadow:0 1px 5px rgba(110,80,60,.05)}
-[data-theme="pastel"] .item.li{padding:5px 10px;margin-bottom:3px;border-radius:10px}
-[data-theme="pastel"] .fpanel{border:0;box-shadow:var(--shadow)}
-[data-theme="pastel"] .seg{border:0;background:#fff;box-shadow:var(--shadow)}
-[data-theme="pastel"] .seg button.on{background:#fde6de;color:#9b3f2a}
-[data-theme="pastel"] .item.grp .gn{border:0;background:#f5eee7}
-[data-theme="pastel"] .cal,[data-theme="pastel"] .notes{border:0;border-radius:20px;box-shadow:var(--shadow)}
-[data-theme="pastel"] .day{border:0;background:#faf6f2;border-radius:10px}
-[data-theme="pastel"] .day.today{box-shadow:inset 0 0 0 2px var(--orange);border:0}
-[data-theme="pastel"] .day.sel{background:#fde6de;color:var(--ink)}
-[data-theme="pastel"] .link{color:#c0644d;text-decoration:none}
-[data-theme="pastel"] .sheet h2{font-size:20px}
-[data-theme="pastel"] .fab{box-shadow:0 6px 18px rgba(236,138,114,.45)}
 
 /* Radar */
 [data-c="Salles de concert"]{--p:#b3c6f7}[data-c="Sites d’info"]{--p:#ffe08a}[data-c="Salles de spectacle"]{--p:#f7b3cf}
@@ -406,7 +343,6 @@ a.item{color:inherit;text-decoration:none}
 .bar.resa{outline:2px solid var(--ok);outline-offset:1px}
 .legend .sw.ouvert{background:linear-gradient(90deg,var(--muted),transparent)}
 .legend .sw.resa{background:transparent;box-shadow:inset 0 0 0 2px var(--ok)}
-[data-theme="pastel"] .item.evl{border:0}
 
 /* =========================================================
    v1.2.0 : filtres repliés, pastilles discrètes,
@@ -419,23 +355,19 @@ a.item{color:inherit;text-decoration:none}
   --a3:rgba(31,138,91,.16);--at3:#156342;  /* vert */
   --a4:rgba(212,83,126,.16);--at4:#8c2a4f; /* rose */
   --a5:rgba(186,117,23,.2);--at5:#7a4a06}  /* ambre */
-[data-theme="sombre"]{--chipbg:rgba(255,255,255,.07);
-  --a1:rgba(179,198,247,.2);--at1:#c9d6fa;--a2:rgba(255,100,31,.22);--at2:#ffb08a;
-  --a3:rgba(143,209,168,.2);--at3:#a6e0bd;--a4:rgba(244,169,195,.2);--at4:#f6bdd1;
-  --a5:rgba(240,192,112,.2);--at5:#f3cf8d}
 /* pastilles discrètes : fines, sans contour, grisées */
-.chip,[data-theme="pastel"] .chip{border:0;box-shadow:none;padding:2px 9px;font-size:12px;font-weight:500;color:var(--muted);background:var(--chipbg)}
+.chip{border:0;box-shadow:none;padding:2px 9px;font-size:12px;font-weight:500;color:var(--muted);background:var(--chipbg)}
 .row{gap:6px;margin-bottom:3px}
 .row .lbl{width:48px;font-size:11px}
 .fpanel .row .lbl{width:58px}
 /* choix actif : plus de noir, la couleur de sa ligne */
-.chip.on,[data-theme="pastel"] .chip.on{background:var(--a1);color:var(--at1);font-weight:600;border:0}
+.chip.on{background:var(--a1);color:var(--at1);font-weight:600;border:0}
 [data-acc="2"] .chip.on{background:var(--a2);color:var(--at2)}
 [data-acc="3"] .chip.on{background:var(--a3);color:var(--at3)}
 [data-acc="4"] .chip.on{background:var(--a4);color:var(--at4)}
 [data-acc="5"] .chip.on{background:var(--a5);color:var(--at5)}
 /* onglets du haut et bascules Tirage / Liste : même douceur */
-.tab.on,.seg button.on,[data-theme="pastel"] .tab.on,[data-theme="pastel"] .seg button.on{background:var(--a1);color:var(--at1);box-shadow:none}
+.tab.on,.seg button.on{background:var(--a1);color:var(--at1);box-shadow:none}
 .tabs,.seg{border-color:var(--line2)}
 /* pastille-résumé des filtres repliés */
 .fresume{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:12px;color:var(--muted);border:1px solid var(--line);background:transparent;border-radius:999px;padding:3px 10px 3px 8px;cursor:pointer;margin:0 0 6px;text-align:left}
@@ -796,7 +728,7 @@ a.item{color:inherit;text-decoration:none}
 .tcarte .dots{letter-spacing:1px}.tcarte .dots i{font-style:normal;opacity:.22}
 .pst{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--chipbg);color:var(--muted)}
 .pst.a{background:#fcd5d1;color:#8a2a22}
-[data-theme="sombre"] .tband,[data-theme="suissenuit"] .tband{filter:saturate(.85) brightness(.92)}
+[data-theme="suissenuit"] .tband{filter:saturate(.85) brightness(.92)}
 /* feuille du bas d'une colonne : pastilles qui passent à la ligne */
 .fcol .chips{flex-wrap:wrap;gap:6px;margin:4px 0 12px}
 .fcol .chip{font-size:13.5px;padding:6px 12px}
@@ -991,3 +923,38 @@ body.pret .botnav.tabs{display:flex}
 [data-theme^="suisse"]:not([data-theme^="suissejournal"]) :is(.cover,.th,.pimg) span.cic{display:grid;place-items:center;color:color-mix(in srgb,var(--c) 45%,var(--ink))}
 [data-theme^="suisse"]:not([data-theme^="suissejournal"]) .evc .cover span.cic{transform:translateY(8px)}
 [data-theme^="suisse"]:not([data-theme^="suissejournal"]) :is(.th,.pimg) span.cic svg{width:22px;height:22px}
+
+/* ---------- v1.7.0 ---------- */
+/* écran Thème : pastilles de style (passent à la ligne s'il y a d'autres styles plus tard) */
+.chips.wrap{flex-wrap:wrap;overflow:visible}
+.themes .row{margin-bottom:6px}
+.themes .row .lbl{width:86px;flex:none}
+.themes .chip{display:inline-flex;align-items:center;gap:7px}
+.themes .chip .swatch i{width:13px;height:13px;border-width:1.5px;margin-left:-5px}
+.themes .chip .swatch i:first-child{margin-left:0}
+/* Suisse nuit (F1) : étiquettes, barres et légende en teintes sombres au lieu des pastels clairs */
+[data-theme="suissenuit"] [data-t]{--tn:154,154,165;--tt:#dcdce2}
+[data-theme="suissenuit"] [data-t="Expo"]{--tn:247,168,198;--tt:#f8c4d8}
+[data-theme="suissenuit"] [data-t="Ciné"],[data-theme="suissenuit"] [data-t="Atelier"]{--tn:255,215,94;--tt:#f7dc8c}
+[data-theme="suissenuit"] [data-t="Concert / Festival"],[data-theme="suissenuit"] [data-t="Concert"],[data-theme="suissenuit"] [data-t="Festival"]{--tn:154,166,240;--tt:#c3cbf7}
+[data-theme="suissenuit"] [data-t="Spectacle"]{--tn:236,91,79;--tt:#f6aaa3}
+[data-theme="suissenuit"] [data-t="Visite"]{--tn:143,209,168;--tt:#b4e3c5}
+[data-theme="suissenuit"] .tg[data-t],[data-theme="suissenuit"] .bar[data-t]{background:rgba(var(--tn),.2);color:var(--tt)}
+[data-theme="suissenuit"] .legend .sw[data-t]{background:rgba(var(--tn),.6)}
+[data-theme="suissenuit"] .tg.t-neutre{background:rgba(255,255,255,.1);color:#dcdce2}
+[data-theme="suissenuit"] .tg.t-urgent{background:rgba(255,122,77,.22);color:#ffb59a}
+[data-theme="suissenuit"] .tg.t-soon{background:rgba(120,180,200,.2);color:#a9d3e0}
+[data-theme="suissenuit"] .pst{background:rgba(255,255,255,.1);color:#cfcfd4}
+[data-theme="suissenuit"] .pst.a{background:rgba(236,91,79,.22);color:#f6aaa3}
+/* PC large (G3) : appli plus large, plus de cartes par ligne, onglets en haut */
+@media (min-width:1000px){
+  .wrap{max-width:1150px;padding-left:24px;padding-right:24px}
+  main.wrap{padding-top:64px;padding-bottom:32px}
+  .botnav.tabs{top:0;bottom:auto;padding:0;border-top:0;border-bottom:1px solid var(--line2)}
+  .botnav .tab{flex:0 1 170px;flex-direction:row;justify-content:center;gap:8px;padding:12px 0;font-size:14px}
+  .botnav .tab svg{width:20px;height:20px}
+  .botnav .tab.on::before{top:auto;bottom:-1px}
+  .evgrid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+  .cst{width:180px}
+  .toast{bottom:24px}
+}

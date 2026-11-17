@@ -1,5 +1,13 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.7.0 — 2026-11-18
+Correctifs de l'audit, étape 3.
+- Thèmes simplifiés : un style (Suisse ou Journal) + une luminosité (Auto / Jour / Sombre), sur deux lignes dans Paramètres › Thème. Dure Vie, Pastel et Sombre retirés (l'ancien choix est traduit tout seul).
+- Mode sombre : étiquettes, barres du calendrier, légende et pastilles de statut en teintes sombres ; la barre d'état du téléphone prend la couleur du fond.
+- Bouton Retour du téléphone : ferme la fiche, le formulaire (en demandant si modifié), les Paramètres, Améliorations ou Notes, au lieu de quitter l'appli. Depuis l'écran principal, il quitte comme avant.
+- Plus de « Chargement… » sans fin : message « Impossible de charger · Réessayer », et écran « Accès refusé » avec Se déconnecter si le compte n'a pas accès.
+- Sur PC (écran large) : appli plus large, plus de cartes par ligne, colonne Style plus large, onglets en haut.
+
 ## v1.6.0 — 2026-11-18
 Correctifs de l'audit, étape 2 (gains rapides).
 - Bouton d'ajout : une icône + en haut des 3 onglets (Idées compris, en Tirage comme en Liste) ; plus de bouton flottant.

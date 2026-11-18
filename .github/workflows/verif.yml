@@ -1,0 +1,29 @@
+# Vérification à chaque envoi sur GitHub (ne bloque pas la mise en ligne, mais signale en rouge) :
+# - le numéro de version d'app.js et celui du cache de sw.js sont les mêmes
+#   (sinon le téléphone ne prend pas la mise à jour tout seul) ;
+# - chaque fichier listé dans FICHIERS de sw.js existe (sinon le hors-ligne casse) ;
+# - les fichiers JavaScript n'ont pas de faute de frappe qui empêcherait l'appli de démarrer.
+name: Vérification
+on: [push]
+jobs:
+  verif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions identiques
+        run: |
+          V=$(grep -oP 'const VERSION = "v\K[0-9.]+' app.js)
+          C=$(grep -oP 'const CACHE = "quoi-faire-v\K[0-9.]+' sw.js)
+          echo "app.js : $V / sw.js : $C"
+          test -n "$V" && test "$V" = "$C"
+      - name: Fichiers du hors-ligne présents
+        run: |
+          for f in $(sed -n '/const FICHIERS/,/];/p' sw.js | grep -oP '"[^",]+"' | tr -d '"'); do
+            [ "$f" = "./" ] && continue
+            test -f "$f" || { echo "Manquant : $f"; exit 1; }
+          done
+      - name: Syntaxe JavaScript
+        run: |
+          for f in sw.js champs-mobile.js notes-idees.js; do node --check "$f"; done
+          # modules (import / export) : vérifiés en .mjs
+          for f in app.js excel-style.js firebase-config.js; do cp "$f" "/tmp/$f.mjs"; node --check "/tmp/$f.mjs"; done

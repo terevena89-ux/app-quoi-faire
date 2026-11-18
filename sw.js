@@ -67,16 +67,20 @@ self.addEventListener("fetch", e => {
   // (…/?url=…) ouvre quand même l'appli hors ligne.
   // « no-cache » = « vérifie auprès du serveur que c'est la dernière version » ;
   // on passe req.url et pas req : le navigateur refuse de modifier une demande d'ouverture de page.
+  // Réseau très faible (métro) : au bout de 3 s on sert la copie si elle existe ; le réseau
+  // continue en arrière-plan et met la copie à jour pour la prochaine fois.
   if (url.origin === location.origin) {
-    e.respondWith(
-      fetch(req.url, { cache: "no-cache" }).then(rep => {
-        if (!url.search && bonne(rep)) {
-          const clone = rep.clone();
-          caches.open(CACHE).then(c => c.put(req, clone));
-        }
-        return rep;
-      }).catch(() => caches.match(req, { ignoreSearch: true }))
-    );
+    const reseau = fetch(req.url, { cache: "no-cache" }).then(rep => {
+      if (!url.search && bonne(rep)) {
+        const clone = rep.clone();
+        caches.open(CACHE).then(c => c.put(req, clone));
+      }
+      return rep;
+    });
+    const copie = () => caches.match(req, { ignoreSearch: true });
+    const attente = new Promise(ok => setTimeout(ok, 3000)).then(copie).then(c => c || reseau);
+    e.respondWith(Promise.race([reseau, attente]).catch(() => copie().then(c => c || Response.error())));
+    e.waitUntil(reseau.catch(() => {}));
   }
   // Le reste (connexion Google, base de données, lecteur de liens, carte) passe sans être touché.
 });

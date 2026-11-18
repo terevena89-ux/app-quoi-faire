@@ -6,7 +6,8 @@ Correctifs de l'audit, étape 4 (finitions).
 - Robustesse : import Excel (dates impossibles refusées, homonymes gardés à part, « Import terminé » seulement une fois envoyé) ; lecteur de liens limité à 20 s avec message clair ; adresse enregistrée tout de suite, placée sur la carte ensuite ; fin de film saisie à la main gardée ; lien Radar vérifié ; « Gratuit » au lieu de « 0 » ; ordre stable du calendrier.
 - Textes : erreur affichée sous le champ concerné ; écrans vides avec bouton ; écran de connexion titré ; messages d'erreur en français clair ; « Niveau de prix » ; « Demander à une IA » ; bouton « Aujourd'hui » dans le calendrier ; Supprimer en lien discret, 10 s pour annuler ; filtres du tableau des adresses plus clairs.
 - Visuel : boutons, cases à cocher et champs harmonisés, survol sur PC, écran Améliorations au style de l'appli, petit cercle de chargement, polices chargées selon le style choisi.
-- Ménage : code mort retiré.
+- Ménage : code mort retiré ; vérification automatique sur GitHub à chaque envoi (numéros de version, fichiers du hors-ligne, fautes de frappe).
+- Ouverture plus rapide en réseau très faible : au bout de 3 s, la copie gardée sur le téléphone est affichée.
 
 ## v1.7.0 — 2026-11-18
 Correctifs de l'audit, étape 3.

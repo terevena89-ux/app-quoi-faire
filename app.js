@@ -26,7 +26,7 @@ import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } fro
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.8.0";
+const VERSION = "v1.8.1";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -1551,13 +1551,11 @@ function formModifie() {
 }
 function fermerForm() {
   if (!formModifie()) return closeForm();
-  const foot = $("#modal .sheet .foot");
-  if (!foot || foot.dataset.avant) return;
-  foot.dataset.avant = foot.innerHTML;
-  foot.classList.add("abandon");
-  foot.innerHTML = `<span>Abandonner les modifications ?</span>
-    <span style="display:flex;gap:8px"><button class="btn" data-act="garder">Continuer</button><button class="btn danger" data-act="abandon">Abandonner</button></span>`;
-  foot.scrollIntoView({ block: "nearest" });
+  // Même question à 3 boutons dans toutes les applis (module commun garde-fiche.js)
+  GardeFiche.demander().then(r => {
+    if (r === "enregistrer") $('#modal [data-act="save"]')?.click();
+    else if (r === "jeter") closeForm();
+  });
 }
 function garderForm() {
   const foot = $("#modal .sheet .foot");

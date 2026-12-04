@@ -1,5 +1,10 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.8.1 — 2026-12-04
+- Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
+- Quitter une fiche modifiée (retour, croix, toucher à côté) demande « Enregistrer / Ne pas enregistrer / Continuer à modifier ».
+- Touche retour d’Android : ferme d’abord la fenêtre ouverte (fiche, menu, Notes…), puis remonte jusqu’à l’accueil.
+
 ## v1.8.0 — 2026-11-18
 Correctifs de l'audit, étape 4 (finitions).
 - Sécurité : seuls les liens web (http/https) s'ouvrent ; empreintes de vérification sur la carte et ExcelJS ; épingler, changer un statut ou « Fait » n'écrivent que ce champ ; la déconnexion efface la copie locale.

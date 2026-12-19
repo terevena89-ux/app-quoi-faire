@@ -26,7 +26,7 @@ import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } fro
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.8.1";
+const VERSION = "v1.8.2";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -785,7 +785,7 @@ const basculeVue = (act, cur, vues) => `<div class="modebar"><div class="seg">${
 // Bouton d'ajout : icône + seule, au même endroit sur les 3 onglets (v1.6.0)
 const btnAjout = (act, ouvert, zone) => `<button class="addbtn ic ${ouvert ? "on" : ""}" data-act="${act}" data-v="${zone || ""}"
   ${act === "add-open" ? `aria-expanded="${ouvert}"` : ""} title="${ouvert ? "Fermer" : "Ajouter"}" aria-label="${ouvert ? "Fermer" : "Ajouter"}">${ouvert ? ICON.x : ICON.plus}</button>`;
-const btnReglages = () => `<button class="gear" data-act="settings" title="Paramètres" aria-label="Paramètres">${ICON.gear}</button>`;
+const btnReglages = () => `<button class="gear" data-act="settings" title="Réglages" aria-label="Réglages">${ICON.gear}</button>`;
 function titrePage(zone, titre, compte, actAdd) {
   const ouvert = !actAdd && !!S.addOpen[zone];
   return `<div class="ptitle"><h2>${titre}</h2>${compte ? `<span class="pcount">${esc(compte)}</span>` : ""}
@@ -1763,54 +1763,71 @@ function setTheme(cle, v) {
 /* ---------- Excel : export / import ---------- */
 let importEnAttente = null;
 
-// Une ligne de choix dans Paramètres (vue de départ d'un onglet)
-const ligneReglage = (label, k, opts) => `<div class="row"><span class="lbl">${label}</span><div class="chips">${opts.map(([v, l]) =>
-  `<button class="chip ${S.reglages[k] === v ? "on" : ""}" data-act="reg" data-k="${k}" data-v="${v}">${l}</button>`).join("")}</div></div>`;
+// Réglages : sections dessinées par reglages-communs.js (même ordre dans toutes mes applis)
+const blocSync = document.createElement("div");
+blocSync.className = "rc-ligne";
+blocSync.innerHTML = `<span class="rc-nom">Synchro</span><span id="sync" class="sync" hidden></span>`;
 
-// Choix du thème : un écran à part, ouvert depuis Paramètres
-function openThemes() {
-  form = null;
-  const st = choixStyle(), lum = choixLum();
-  // les pastilles de style passent à la ligne s'il y en a plus tard d'autres
-  $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
-    <button class="link" data-act="settings">‹ Paramètres</button>
-    <h2>Thème</h2>
-    <div class="themes">
-      <div class="row"><span class="lbl">Style</span><div class="chips wrap">${STYLES.map(t =>
-        `<button class="chip ${t.id === st ? "on" : ""}" data-act="set-theme" data-k="qf-style" data-v="${t.id}"><span class="swatch">${t.sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${t.nom}</button>`).join("")}</div></div>
-      <div class="row"><span class="lbl">Luminosité</span><div class="chips">${LUMS.map(([v, l]) =>
-        `<button class="chip ${v === lum ? "on" : ""}" data-act="set-theme" data-k="qf-lum" data-v="${v}">${l}</button>`).join("")}</div></div>
-    </div>
-    <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
-  </div></div>`;
+ReglagesCommuns.init({
+  appli: NOM_APPLI, nom: "Quoi faire ?", version: VERSION.replace("v", ""),
+  classes: { titre: "lbl rg-titre", groupe: "card rg-carte", bouton: "btn" },
+  theme: {
+    lire: () => ({ auto: "auto", jour: "clair", sombre: "sombre" })[choixLum()] || "auto",
+    changer: v => setTheme("qf-lum", v === "clair" ? "jour" : v),
+    plus: () => [{ titre: "Style", lignes: [{ element: blocStyle() }] }]
+  },
+  nomNotes: "Améliorations",
+  notes: () => NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations, "Améliorations"),
+  excel: { exporter, importer: () => $("#file").click() },
+  compte: { info: () => MODE_DEMO ? "Mode démo : sur cet appareil seulement" : `Connecté : ${S.compte}`, synchro: MODE_DEMO ? null : blocSync,
+    deconnecter: MODE_DEMO ? null : () => { if (!confirm("Se déconnecter ? Tes données restent dans ton compte.")) return; closeForm(); S.pret = false; seDeconnecter(); } },
+  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre"] },
+  // La touche retour est gérée ici par synchroHisto (elle voit aussi .rc-ecran)
+  garde: { ouvrir: () => null, fermer: () => {} },
+  apres: () => majSynchro()
+});
+
+// Choix du style, avec ses pastilles de couleur
+function blocStyle() {
+  const el = document.createElement("div");
+  el.className = "themes rc-ligne";
+  el.innerHTML = `<div class="chips wrap">${STYLES.map(t =>
+    `<button class="chip ${t.id === choixStyle() ? "on" : ""}" data-k="qf-style" data-v="${t.id}"><span class="swatch">${t.sw.map(c => `<i style="background:${c}"></i>`).join("")}</span>${t.nom}</button>`).join("")}</div>`;
+  el.addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) setTheme("qf-style", b.dataset.v); });
+  return el;
 }
 
-// Paramètres : thème, vues de départ, Excel (export / import), compte et version
+// Vue de départ d'un onglet : synchronisée, et appliquée tout de suite
+const vueDepart = (nom, k, choix) => ({ nom, choix, lire: () => S.reglages[k], changer: v => {
+  S.reglages[k] = v;
+  if (k === "vueIdees") S.mode = v; else S.view = v;
+  sauverReglages(); render();
+} });
+
 function openSettings() {
   form = null; importEnAttente = null;
-  const t = { nom: [(STYLES.find(x => x.id === choixStyle()) || STYLES[0]).nom, LUMS.find(x => x[0] === choixLum())?.[1] || "Auto"].join(" · ") };
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
-    <h2>Paramètres</h2>
-    <button class="setrow card" data-act="open-notes"><span>Notes</span><span class="meta">Tes notes en vrac ›</span></button>
-    <button class="setrow card" data-act="ameliorations"><span>Améliorations</span><span class="meta">›</span></button>
-    <div class="lbl" style="margin-top:22px">Apparence</div>
-    <button class="setrow card" data-act="themes"><span>Thème</span><span class="meta">${esc(t.nom)} ›</span></button>
-    <button class="setrow card" data-act="vibre"><span>Vibrations</span><span class="interr ${vibreOn() ? "on" : ""}" aria-hidden="true"></span></button>
-    ${uid ? `<div class="lbl" style="margin-top:22px">Affichage au démarrage</div>
-    <div class="card">${ligneReglage("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]])}
-      ${ligneReglage("À venir", "vueEvts", [["Cartes", "Cartes"], ["Liste", "Liste"], ["Calendrier", "Calendrier"]])}
-      <div class="meta">Les mêmes sur le téléphone et le PC.</div></div>
-    <div class="lbl" style="margin-top:22px">Excel</div>
-    <div class="card excel"><button class="btn" data-act="export">Exporter</button>
-      <label class="btn">Importer<input type="file" id="file" accept=".xlsx" hidden></label>
-      <div id="imp"></div></div>
-    <div class="lbl" style="margin-top:22px">Compte</div>
-    <div class="card"><div class="compte"><span class="meta">Connecté : ${esc(S.compte)}</span><button class="btn sm" data-act="logout">Se déconnecter</button></div>
-      ${MODE_DEMO ? "" : `<div class="compte" style="margin-top:6px"><span class="meta">Synchro</span><span id="sync" class="sync" hidden></span></div>`}</div>` : ""}
-    <div class="version">Version ${VERSION.replace("v", "")}</div>
+    <h2>Réglages</h2>
+    <div id="reglages-communs"></div>
+    <input type="file" id="file" accept=".xlsx" hidden>
     <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
   </div></div>`;
-  majSynchro(); // l'indicateur de synchro vit maintenant ici
+  const imp = document.createElement("div");   // résultat de l'import, affiché sous les boutons Excel
+  imp.id = "imp";
+  ReglagesCommuns.dessiner($("#reglages-communs"), {
+    avant: uid ? [
+      { titre: "Carnet", lignes: [{ nom: "Notes", ouvrir: () => { closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); } }] },
+      { titre: "Au démarrage", lignes: [
+        vueDepart("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]]),
+        vueDepart("À venir", "vueEvts", [["Cartes", "Cartes"], ["Liste", "Liste"], ["Calendrier", "Calendrier"]])
+      ] }
+    ] : [],
+    affichage: [navigator.vibrate ? { nom: "Vibration", interrupteur: true, lire: vibreOn, changer: v => {
+      try { localStorage.setItem("qf-vibre", v ? "oui" : "non"); } catch (e) { /* stockage bloqué */ }
+      vibre("ok");
+    } } : null],
+    donnees: [{ element: imp }]
+  });
 }
 
 // Largeur des colonnes Excel (en caractères) ; 14 par défaut
@@ -1825,8 +1842,9 @@ function versExcel(k, v) {
   return v === undefined || v === null ? "" : v;
 }
 
-async function exporter(btn) {
-  btn.disabled = true; btn.textContent = "Préparation…";
+// true si le fichier est parti (pour le rappel de sauvegarde)
+async function exporter() {
+  toast("Préparation du fichier…");
   try {
     const ExcelJS = await chargerExcelJS();
     const wb = new ExcelJS.Workbook();
@@ -1840,10 +1858,12 @@ async function exporter(btn) {
     wn.getCell("A2").alignment = { wrapText: true, vertical: "top" };
     await telechargerClasseur(wb, NOM_APPLI);
     toast("Fichier téléchargé");
+    return true;
   } catch (e) {
     console.error(e);
     toast(/ExcelJS/.test(e && e.message) ? "Pas de réseau : l’outil Excel n’a pas pu être chargé" : "Export impossible, réessaie");
-  } finally { btn.disabled = false; btn.textContent = "Exporter"; }
+    return false;
+  }
 }
 
 // Valeur brute d'une case Excel : texte, nombre, ou date « AAAA-MM-JJ »
@@ -2084,8 +2104,7 @@ document.addEventListener("click", async e => {
   if (act === "close-bg" && e.target !== el) return;
   switch (act) {
     case "login": seConnecter(el); break;
-    case "logout": if (MODE_DEMO) { toast("Pas de compte en mode démo"); break; } closeForm(); S.pret = false; seDeconnecter(); break;
-    case "export": exporter(el); break;
+    case "logout": closeForm(); S.pret = false; seDeconnecter(); break;   // écran d'erreur de chargement
     case "f": S.f[el.dataset.k] = el.dataset.v; suggest(); render(true); break;
     case "ef": S.ef[el.dataset.k] = el.dataset.v; render(true); break;
     case "suggest": vibre("tirage"); suggest(); S.retourne = true; render(); break;
@@ -2134,13 +2153,6 @@ document.addEventListener("click", async e => {
     case "edit-idee": openForm("idee", S.idees.find(x => x.id === id)); break;
     case "new-idee": openForm("idee", { avec: S.f.avec }); break;
     case "new-evt": openForm("evt", { statut: "À voir" }); break;
-    case "reg": {
-      // vue de départ : enregistrée, et appliquée tout de suite
-      S.reglages[el.dataset.k] = el.dataset.v;
-      if (el.dataset.k === "vueIdees") S.mode = el.dataset.v; else S.view = el.dataset.v;
-      el.parentElement.querySelectorAll(".chip").forEach(c => c.classList.toggle("on", c === el));
-      sauverReglages(); render(); toast("Vue de départ enregistrée"); break;
-    }
     case "calmode": setCalMode(el.dataset.v); render(); break;
     case "fopen": S.fopen[el.dataset.v] = !S.fopen[el.dataset.v]; render(); break;
     case "add-open": {
@@ -2153,23 +2165,13 @@ document.addEventListener("click", async e => {
     case "archive": S.archive = !S.archive; render(); break;
     case "view": S.view = el.dataset.v; render(true); break;
     case "settings": openSettings(); break;
-    // Notes : rangées dans les Paramètres ; on retient la section d'où l'on vient
-    case "open-notes": closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); break;
     case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); window.scrollTo(0, 0); break;
-    case "themes": openThemes(); break;
-    case "ameliorations": NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations, "Améliorations"); break;
-    case "vibre": {
-      try { localStorage.setItem("qf-vibre", vibreOn() ? "non" : "oui"); } catch (err) { /* stockage bloqué */ }
-      el.querySelector(".interr").classList.toggle("on", vibreOn());
-      vibre("ok"); break;
-    }
     case "new-src": openForm("src", { cat: "" }); break;
     case "edit-src": openForm("src", S.sources.find(x => x.id === id)); break;
     case "open-cat": openCat(el.dataset.v); break;
     case "opened": el.style.opacity = ".45"; break;
     case "prompt": openPrompt(); break;
     case "copy-prompt": copyPrompt(); break;
-    case "set-theme": setTheme(el.dataset.k, el.dataset.v); break;
     case "imp-ok": confirmImport(el); break;
     case "cal-today": S.calDay = today(); setCalMode(S.calMode); render(); break;
     case "cal-prev": shiftCal(-1); render(); break;
@@ -2216,7 +2218,7 @@ document.addEventListener("keydown", e => {
 // Paramètres, Améliorations, écran Notes), on ajoute une étape à l'historique : Retour la ferme.
 // Depuis l'écran principal, Retour quitte l'appli comme avant.
 let coucheEnHisto = false, popIgnores = 0;
-const coucheOuverte = () => !!($("#modal").innerHTML.trim() || document.querySelector(".ni-ecran") || S.tab === "notes");
+const coucheOuverte = () => !!($("#modal").innerHTML.trim() || document.querySelector(".ni-ecran, .rc-ecran") || S.tab === "notes");
 function synchroHisto() {
   const o = coucheOuverte();
   if (o && !coucheEnHisto) { history.pushState({ qf: 1 }, ""); coucheEnHisto = true; }
@@ -2227,6 +2229,7 @@ window.addEventListener("popstate", () => {
   if (popIgnores) { popIgnores--; return; }
   coucheEnHisto = false;
   if (document.querySelector(".ni-ecran")) NotesIdees.fermer();
+  else if (document.querySelector(".rc-ecran")) document.querySelector(".rc-retour-b").click();
   else if ($("#modal").innerHTML.trim()) fermerForm(); // formulaire modifié : demande d'abord
   else if (S.tab === "notes") { saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); }
   synchroHisto(); // encore une couche (ou la question « Abandonner ? ») : on remet l'étape

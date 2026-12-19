@@ -1,5 +1,10 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.8.2 — 2026-12-19
+- « Paramètres » devient « Réglages », dans l’ordre commun à toutes mes applis : Carnet, Au démarrage, puis Affichage › Données › Compte › À propos.
+- Thème : Auto / Clair / Sombre, et le style (Suisse, Journal) juste en dessous.
+- Rappel de sauvegarde Excel (Jamais / 2 sem. / 1 mois), Nouveautés (ce journal), Réinitialiser cet appareil.
+
 ## v1.8.1 — 2026-12-04
 - Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
 - Quitter une fiche modifiée (retour, croix, toucher à côté) demande « Enregistrer / Ne pas enregistrer / Continuer à modifier ».

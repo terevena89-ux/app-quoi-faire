@@ -809,7 +809,13 @@ a.item{color:inherit;text-decoration:none}
 
 /* Petit panneau des listes déroulantes sur téléphone (module champs-mobile.js) :
    il reprend les couleurs de l'appli, et suit donc le thème clair / sombre. */
-.pm-voile, .ni-ecran { --pm-fond: var(--card); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--orange); --pm-champ: var(--bg); }
+.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--card); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--orange); --pm-champ: var(--bg); --rc-fond: var(--bg); }
+/* Réglages (reglages-communs.js) */
+.rg-titre{display:block;margin:16px 0 5px}
+.rg-carte{padding:0;overflow:hidden}
+.rg-carte>:last-child{border-bottom:0}
+#imp:not(:empty){padding:8px 12px}
+#imp:empty{display:none}
 
 /* =========================================================
    v1.5.0 : plus de bandeau en haut, onglets en bas de l'écran.

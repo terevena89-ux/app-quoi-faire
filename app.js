@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.10.3";
+const VERSION = "v1.10.4";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -1488,7 +1488,8 @@ const prixRang = p => { const r = S.L.budget.indexOf(p); return r < 0 ? 9 : r; }
 // prix en points : ●●○
 const prixPoints = p => { const n = prixRang(p); return n === 9 ? "" : n ? `<span class="dots">${"●".repeat(n)}<i>${"●".repeat(3 - n)}</i></span>` : `<span class="gratuit">Gratuit</span>`; };
 // dist : distance affichée à la place du prix (liste « les plus proches »)
-const adrLigne = (a, dist) => `<div class="alg" data-act="adr-pop" data-id="${esc(a.id)}"><b>${epingle(a) ? ICON.pin : ""}${esc(a.nom)}</b><span class="ast">${esc(a.style || "")}</span><span class="apx">${dist ? esc(dist) : prixPoints(a.prix)}</span>${icones(a)}</div>`;
+const prixEuros = p => { const n = prixRang(p); return n === 9 ? "" : n ? "€".repeat(n) : "Gratuit"; };
+const adrLigne = (a, dist) => `<div class="alg cl" data-act="adr-pop" data-id="${esc(a.id)}"><b>${epingle(a) ? ICON.pin : ""}${esc(a.nom)}</b><span class="ast">${esc(a.style || "")}</span><span class="apx">${dist ? esc(dist) : prixEuros(a.prix)}</span>${icones(a)}</div>`;
 // Bandeau de catégorie : le toucher ouvre toutes ses fiches, quel que soit le statut
 const adrGroupe = (c, corps, n, plus) => `<div class="tcarte" ${coulCat(c)}><div class="tband"><button data-act="adr-cat" data-v="${esc(c)}"><span class="emoji garde">${esc(adrEmo(c))} </span>${esc(c || "Sans catégorie")}<span class="nb">${n}</span></button>${plus || ""}</div>${corps}</div>`;
 const parCat = l => adrCats().concat("").map(c => [c, l.filter(a => (a.cat || "") === c).sort(parNom)]).filter(g => g[1].length);
@@ -1496,7 +1497,7 @@ const parCat = l => adrCats().concat("").map(c => [c, l.filter(a => (a.cat || ""
 function renderAdrListe() {
   if (!S.adresses.length) return `<div class="empty">Aucune adresse pour l’instant.<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn primary" data-act="new-adr">Ajouter une adresse</button></div></div>`;
   const g = parCat(adrVisibles());
-  return `<div class="tcartes">${g.map(([c, l]) => adrGroupe(c, l.map(a => adrLigne(a)).join(""), l.length)).join("") || `<div class="empty">Rien ici${lieuActif() === "*" ? "" : " · " + esc(lieuActif() === "-" ? HORS() : lieuActif())}.</div>`}</div>`;
+  return `<div class="tcartes carnet">${g.map(([c, l]) => adrGroupe(c, l.map(a => adrLigne(a)).join(""), l.length)).join("") || `<div class="empty">Rien ici${lieuActif() === "*" ? "" : " · " + esc(lieuActif() === "-" ? HORS() : lieuActif())}.</div>`}</div>`;
 }
 
 /* Tableau complet : toutes les fiches, quel que soit le statut ; flèche ▾ d'un en-tête = trier et filtrer */

@@ -1,5 +1,8 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.4 — 2026-12-23
+- Liste des adresses façon carnet : texte plus petit, lignes plus serrées, nom, style et prix alignés en colonnes, un trait de couleur par catégorie.
+
 ## v1.10.3 — 2026-12-23
 - Corrigé : Radar, Adoré et À tester ne réagissaient pas et ne s’enregistraient pas sur les fiches où une information manquait.
 - Liste et Carte : À tester, Adoré et Fait se choisissent un seul à la fois (retoucher pour tout revoir).

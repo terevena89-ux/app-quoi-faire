@@ -1291,3 +1291,12 @@ input[type=url],input[type=text],input[type=search],input[type=date],input[type=
 .bulib{display:flex;gap:6px;margin-top:7px}
 .bul .bulib .bulq{flex:1;min-width:0;margin:0}
 .bul .bulib button{width:42px;min-height:0;justify-content:center;padding:0;border-radius:10px;background:color-mix(in srgb,var(--e-fait) 20%,var(--card));color:var(--e-fait)}
+
+/* ===== v1.10.4 : liste des adresses façon carnet (sans cadre, colonnes alignées) ===== */
+.alg.cl{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) 42px 48px;gap:8px;min-height:28px;height:28px;font-size:12.5px}
+.cl b{font-weight:500}
+.cl .apx{font-size:11px;white-space:nowrap}
+.cl .etats{justify-content:flex-end;gap:4px}.cl .etats svg{width:13px;height:13px}
+.carnet .alg.cl{padding:0}
+.tcartes.carnet .tcarte{border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
+.tcartes.carnet .tband{height:28px;padding:0;background:var(--bg);color:var(--ink);border-bottom:2px solid var(--p);filter:none}

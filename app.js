@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.9.1";
+const VERSION = "v1.10.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -61,20 +61,27 @@ const FILMS = {
   keys: ["id", "titre", "sortie", "salle", "lien", "ajoute"],
   headers: ["ID", "Titre", "Sortie", "En salle", "Lien", "Ajouté le"]
 };
-// Radar : les sites des lieux à surveiller
+// Anciens sites Radar (avant la v1.10.0) : repris en adresses « Radar » ; gardés en secours, encore lus dans un vieil Excel
 const SOURCES = {
   nom: "Sources", arr: "sources",
   keys: ["id", "nom", "lien", "cat", "notes"],
   headers: ["ID", "Nom", "Lien", "Catégorie", "Notes"]
 };
-// Adresses : restos, bars, musées… à tester ou adorés, avec leur position pour la carte
+// Adresses : répertoire général. tester, adore, radar : « oui » ou vide, cumulables ; visites : voir visites() ;
+// lieu : vide = trouvé d'après l'adresse ; lien = Google Maps, site = site web
 const ADRESSES = {
   nom: "Adresses", arr: "adresses",
-  keys: ["id", "nom", "cat", "style", "adresse", "ville", "prix", "statut", "lien", "lat", "lng", "notes", "epingle", "ajoute"],
-  headers: ["ID", "Nom", "Catégorie", "Style", "Adresse", "Ville", "Prix", "Statut", "Lien", "Latitude", "Longitude", "Notes", "Épinglée", "Ajouté le"]
+  keys: ["id", "nom", "cat", "style", "adresse", "ville", "prix", "tester", "adore", "visites", "radar", "lieu", "lien", "site", "lat", "lng", "notes", "epingle", "ajoute"],
+  headers: ["ID", "Nom", "Catégorie", "Style", "Adresse", "Ville", "Prix", "À tester", "Adoré", "Visites", "Radar", "Lieu", "Lien", "Site", "Latitude", "Longitude", "Notes", "Épinglée", "Ajouté le"]
 };
-const TABLES = [IDEES, EVTS, FILMS, ADRESSES, SOURCES];
-const DATE_KEYS = ["derniere", "debut", "fin", "ajoute", "billets"];
+// Sujets à rechercher régulièrement (artiste, marathon…) ; liens : voir liensDe()
+const SUIVIS = {
+  nom: "Suivi", arr: "suivis",
+  keys: ["id", "nom", "rythme", "verifie", "liens"],
+  headers: ["ID", "Sujet", "Rythme", "Vérifié le", "Liens"]
+};
+const TABLES = [IDEES, EVTS, FILMS, ADRESSES, SUIVIS];
+const DATE_KEYS = ["derniere", "debut", "fin", "ajoute", "billets", "verifie"];
 
 const LISTES = {
   avec: ["Solo", "Couple", "Amis"],
@@ -86,10 +93,7 @@ const LISTES = {
   energie: ["Chill", "Moyen", "Actif"],
   type: ["Expo", "Théâtre", "Concert / Festival", "Visite", "Atelier", "Autre"], // les films (« Ciné ») sont à part
   zone: ["Paris", "IDF", "Hors IDF"],
-  statut: ["À voir", "Réservé", "Fait", "Pas intéressé"],
-  srcCat: ["Salles de concert", "Sites d’info", "Salles de spectacle", "Ciné", "Musées"],
-  adrCat: ["Restau", "Bar", "Café", "Musée", "Lieu à visiter", "Boutique", "Activité"],
-  adrStatut: ["À tester", "Adoré"]
+  statut: ["À voir", "Réservé", "Fait", "Pas intéressé"]
 };
 
 // Mode démo (adresse se terminant par ?demo) : données gardées dans ce navigateur
@@ -106,13 +110,15 @@ let SHARED = MODE_DEMO ? "" : (() => {
 })();
 
 const S = {
-  idees: [], evts: [], sources: [], adresses: [], films: [], medias: [], notes: "", ameliorations: "", L: LISTES, tab: "idees", picks: [],
+  idees: [], evts: [], sources: [], adresses: [], suivis: [], films: [], medias: [], notes: "", ameliorations: "", L: LISTES, tab: "idees", picks: [],
   pret: false, compte: "",
   // filtres communs au tirage et à la liste d'idées
   f: { avec: "Couple", duree: "Soirée", ou: "Peu importe", meteo: "Peu importe", budget: "Tout" },
   mode: "tirage", q: "", tri: "cat", filt: false, lf: { cat: "Toutes", pin: "Toutes" }, open: {},
   ef: { zone: "Tout", prix: "Tout" }, archive: false, later: false,
-  af: { statut: "Tous", cat: "Toutes", prix: "Tout" }, aview: "Liste",
+  af: { cat: "Toutes", prix: "Tout" }, aview: "Liste",
+  // adresses : filtres de statut cumulés, recherche du tableau, lieu affiché (voir lieuActif)
+  afil: [], aq: "", lieu: qfLire("qf-lieu", ""),
   // tableau des adresses : tri par colonne et filtres à plusieurs choix (flèches ▾ des en-têtes)
   atri: { k: "nom", s: 1 }, acol: { cat: [], style: [], prix: [], statut: [] },
   // À venir : ecat = onglet (Expos, Théâtre…), cal = calendrier ouvert ; calMode : Semaine / Mois
@@ -205,15 +211,15 @@ let demoT = null;
 function sauverDemo() {
   clearTimeout(demoT);
   demoT = setTimeout(() => {
-    const d = { idees: S.idees, evts: S.evts, sources: S.sources, adresses: S.adresses, films: S.films, notes: S.notes, ameliorations: S.ameliorations, reglages: S.reglages };
+    const d = { idees: S.idees, evts: S.evts, sources: S.sources, adresses: S.adresses, suivis: S.suivis, films: S.films, notes: S.notes, ameliorations: S.ameliorations, reglages: S.reglages };
     try { localStorage.setItem("qf-demo", JSON.stringify(d)); } catch (e) { /* stockage plein ou bloqué */ }
   }, 0);
 }
 function demarrerDemo() {
   let d = {};
   try { d = JSON.parse(localStorage.getItem("qf-demo")) || {}; } catch (e) { /* rien de gardé */ }
-  ["idees", "evts", "sources", "adresses", "films"].forEach(arr => { S[arr] = Array.isArray(d[arr]) ? d[arr] : []; });
-  S.evts = S.evts.map(normEvt);
+  ["idees", "evts", "sources", "adresses", "films", "suivis"].forEach(arr => { S[arr] = Array.isArray(d[arr]) ? d[arr] : []; });
+  S.evts = S.evts.map(normEvt); S.adresses = S.adresses.map(normAdr);
   S.medias = lireMediasDemo().filter(m => m.type === "film");
   S.notes = String(d.notes || "");
   S.ameliorations = String(d.ameliorations || "");
@@ -222,7 +228,7 @@ function demarrerDemo() {
   S.compte = "Mode démo (données sur cet appareil seulement)";
   majSynchro();
   demarrerAffichage();
-  ranger();
+  ranger(); reprendreRadar();
 }
 
 function newId() {
@@ -238,6 +244,7 @@ function upsert(T, o) {
   const out = {};
   T.keys.forEach(k => { out[k] = o[k] === undefined || o[k] === null ? "" : o[k]; });
   if (out.lien) out.lien = lienSur(out.lien);
+  if (out.site) out.site = lienSur(out.site);
   if (out.image) out.image = lienSur(out.image);
   out.cree = o.cree || Date.now();
   ecrire(T.arr, out);
@@ -298,12 +305,11 @@ const API = {
     return upsert(EVTS, o);
   },
   deleteEvt: id => effacer("evts", id),
-  saveSource: o => upsert(SOURCES, o),
-  deleteSource: id => effacer("sources", id),
+  saveSuivi: o => upsert(SUIVIS, o),
+  deleteSuivi: id => effacer("suivis", id),
   // Enregistrée tout de suite ; sans position connue, le lecteur de liens la place ensuite
   // sur la carte, en arrière-plan (avant, fermer l'appli pendant ce temps perdait la fiche).
   saveAdresse: o => {
-    if (!o.statut) o.statut = "À tester";
     if (!o.ajoute) o.ajoute = today();
     if (!o.ville) o.ville = villeDe(o.adresse);
     const out = upsert(ADRESSES, o);
@@ -345,6 +351,8 @@ function sauverReglages() {
 // Film : le lecteur de liens met une fin « au hasard » à +1 mois. On ne la garde pas :
 // un film n'a pas de date de fin connue (le calendrier l'affiche quand même sur 1 mois).
 // « Spectacle » s'appelle « Théâtre » depuis la v1.9.0 (le lecteur de liens et les vieux Excel disent encore Spectacle)
+// Fiche d'avant la v1.10.0 (un seul statut, Bar et Café séparés) : convertie à la lecture, écrite seulement quand on la change
+const normAdr = o => !o || "tester" in o ? o : { ...o, tester: o.statut === "À tester" ? "oui" : "", adore: o.statut === "Adoré" ? "oui" : "", radar: "", visites: "", cat: o.cat === "Bar" || o.cat === "Café" ? "Bar & café" : o.cat };
 const normEvt = o => o && o.type === "Spectacle" ? { ...o, type: "Théâtre" } : o;
 function sansFinInventee(o) {
   if (o.type === "Ciné" && o.debut && o.fin === plusUnMois(o.debut)) o.fin = "";
@@ -392,20 +400,21 @@ const serveur = {}; // tableau -> true quand sa dernière lecture vient bien du 
 function ecouter() {
   const attendus = new Set(["idees", "evts", "sources", "adresses", "donnees"]);
   const premier = cle => { if (attendus.delete(cle) && !attendus.size) demarrerAffichage(); };
-  // « films » n'est pas dans « attendus » : l'appli s'ouvre sans l'attendre
-  ["idees", "evts", "sources", "adresses", "films"].forEach(arr => {
+  // « films » et « suivis » ne sont pas dans « attendus » : l'appli s'ouvre sans l'attendre
+  ["idees", "evts", "sources", "adresses", "films", "suivis"].forEach(arr => {
     arrets.push(onSnapshot(coll(arr), { includeMetadataChanges: true }, snap => {
       majSynchro(arr, snap.metadata);
       serveur[arr] = !snap.metadata.fromCache;
       let recu = snap.docs.map(d => d.data()).sort(parCree);
       if (arr === "evts") recu = recu.map(normEvt);
+      if (arr === "adresses") recu = recu.map(normAdr);
       if (enTexte(recu) !== enTexte(S[arr])) {
         S[arr] = recu;
         if (arr === "idees") S.picks = S.picks.filter(id => recu.some(i => i.id === id));
         rerendre();
       }
       premier(arr);
-      ranger();
+      ranger(); reprendreRadar();
     }, accesRefuse));
   });
   // Médiathèque : seulement les films « À voir » (un film vu disparaît donc d'ici tout seul)
@@ -434,7 +443,7 @@ function ecouter() {
       if (S.tab === "notes") rerendre();
     }
     premier("donnees");
-    ranger();
+    ranger(); reprendreRadar();
   }, accesRefuse));
 }
 
@@ -770,6 +779,15 @@ const ICON = {
   grille: svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   cal: svg('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>'),
   dice: svg('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r=".6" fill="currentColor"/><circle cx="15" cy="15" r=".6" fill="currentColor"/><circle cx="15" cy="9" r=".6" fill="currentColor"/><circle cx="9" cy="15" r=".6" fill="currentColor"/>'),
+  bas: svg('<path d="M6 9l6 6 6-6"/>'),
+  swap: svg('<path d="M7 4L3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>'),
+  coeur: svg('<path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/>'),
+  signet: svg('<path d="M6 4h12v16l-6-4-6 4z"/>'),
+  retest: svg('<path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 5v6h-6"/>'),
+  tableau: svg('<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>'),
+  loupe: svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
+  cloche: svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
+  disquette: svg('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
   // indicateur de synchro
   nuage_ok: svg(NUAGE + '<path d="M9.5 13.5l2 2 3.5-3.5"/>'),
   nuage_attente: svg(NUAGE + '<path d="M12 15.5v-4M10.3 13l1.7-1.7 1.7 1.7"/>'),
@@ -1360,87 +1378,142 @@ function renderItems() {
     (pins.length && unites.length && S.tri !== "cat" ? '<div class="ghead">Toutes les autres</div>' : "") + reste;
 }
 
-/* ---------- Adresses : à tester ou adorées, en liste ou sur une carte ---------- */
-const EMO_ADR = { Restau: "🍽️", Bar: "🍸", Café: "☕", Musée: "🏛️", "Lieu à visiter": "📍", Boutique: "🛍️", Activité: "🎯" };
-const adrEmo = c => EMO_ADR[c] || "🏷️"; // pas 📌 : réservé aux épinglées
+/* ---------- Adresses : répertoire (statuts cumulables, lieux, catégories réglables) ---------- */
+// Catégories : reglages.adrCats = [{ nom, emo, coul, styles[] }] ; tant que rien n'est réglé, CATS_DEF.
+// Une catégorie ou un style utilisé par une fiche mais absent des réglages apparaît quand même.
+const COULEURS = ["#ffc2a3", "#ffe08a", "#b3c6f7", "#c3e6cc", "#f7b3cf", "#cdc6f5", "#ade0d9", "#ffab93", "#bad1d8", "#e8e1d6"];
+const CATS_DEF = [["Restau", "🍽️", 0], ["Bar & café", "🍸", 1], ["Musée", "🏛️", 2], ["Lieu à visiter", "📍", 3], ["Boutique", "🛍️", 9], ["Activité", "🎯", 8],
+  ["Salle de concert", "🎸", 5], ["Salle de spectacle", "🎭", 4], ["Ciné", "🎬", 7], ["Site d’info", "📰", 6]].map(([nom, emo, c]) => ({ nom, emo, coul: COULEURS[c], styles: [] }));
+const catsReglees = () => Array.isArray(S.reglages.adrCats) ? S.reglages.adrCats : CATS_DEF;
+const adrCats = () => [...new Set(catsReglees().map(c => c.nom).concat(S.adresses.map(a => a.cat).filter(Boolean)))];
+const catDef = c => catsReglees().find(x => x.nom === c) || { nom: c, emo: "🏷️", coul: "#e4e1ea", styles: [] };
+const adrEmo = c => catDef(c).emo || "🏷️"; // pas 📌 : réservé aux épinglées
+const coulCat = c => `style="--p:${/^#[0-9a-f]{6}$/i.test(catDef(c).coul) ? catDef(c).coul : "#e4e1ea"}"`;
+const stylesDe = c => [...new Set(catDef(c).styles.concat(S.adresses.filter(a => a.cat === c).map(a => a.style).filter(Boolean)))].sort((a, b) => a.localeCompare(b, "fr"));
+
 const aPos = a => a.lat !== "" && a.lat != null && !isNaN(+a.lat) && +a.lat !== 0;
-// catégories par défaut d'abord, puis celles créées au fil de l'eau
-const adrCats = () => [...new Set((S.L.adrCat || []).concat(S.adresses.map(a => a.cat).filter(Boolean)))];
-const adrVisibles = () => S.adresses.filter(a => (S.af.statut === "Tous" || a.statut === S.af.statut) &&
-  (S.af.cat === "Toutes" || a.cat === S.af.cat) && prixOk(a.prix, S.af.prix));
 const quoiChercher = a => encodeURIComponent([a.nom, a.adresse].filter(Boolean).join(" "));
 const mapsUrl = a => lienSur(a.lien) || "https://www.google.com/maps/search/?api=1&query=" + quoiChercher(a);
 const itineraire = a => "https://www.google.com/maps/dir/?api=1&destination=" + (aPos(a) ? a.lat + "," + a.lng : quoiChercher(a));
 // lien Google Maps (partagé depuis l'appli Maps ou copié)
 const estLienMaps = s => /maps[.]app[.]goo[.]gl|goo[.]gl[/]maps|google[.][a-z.]+[/]maps|maps[.]google[.]/i.test(s);
 
+// Visites : une par ligne, « 2026-10-12 commentaire » ou « sans date commentaire » (texte : lisible et modifiable dans Excel)
+const visites = a => String(a.visites || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+  const m = l.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4}|sans date)\s*:?\s*(.*)$/i);
+  return m ? { d: dateIso(m[1]), c: m[2] } : { d: "", c: l };
+}).sort((x, y) => (y.d || "").localeCompare(x.d || ""));
+const texteVisites = l => l.map(v => `${v.d || "sans date"} ${v.c || ""}`.trim()).join("\n");
+const oui = v => !!v && v !== "non";
+const ETATS = [["tester", "À tester", "signet"], ["adore", "Adoré", "coeur"], ["fait", "Fait", "check"], ["radar", "Radar", "radar"]];
+const aEtat = (a, k) => k === "fait" ? !!a.visites : oui(a[k]);
+const nomEtat = (a, k) => k === "tester" && a.visites ? "À re-tester" : ETATS.find(e => e[0] === k)[1];
+const icEtat = (a, k) => ICON[k === "tester" && a.visites ? "retest" : ETATS.find(e => e[0] === k)[2]];
+const etatsDe = a => ETATS.map(e => e[0]).filter(k => aEtat(a, k));
+const icones = a => `<span class="etats">${etatsDe(a).map(k => `<i data-e="${k}" title="${nomEtat(a, k)}">${icEtat(a, k)}</i>`).join("")}</span>`;
+// seulement « Radar » : reste dans Radar et Tableau, pas dans Liste ni Carte
+const horsListe = a => oui(a.radar) && !oui(a.tester) && !oui(a.adore) && !a.visites;
+
+// Lieux : reglages.lieux (noms) + lieuPrincipal. Une ville se reconnaît par son nom, une région par le code postal.
+const REGIONS = { bretagne: "22 29 35 56", normandie: "14 27 50 61 76", "ile de france": "75 77 78 91 92 93 94 95", idf: "75 77 78 91 92 93 94 95", "hauts de france": "02 59 60 62 80", "grand est": "08 10 51 52 54 55 57 67 68 88",
+  alsace: "67 68", "pays de la loire": "44 49 53 72 85", "centre val de loire": "18 28 36 37 41 45", "bourgogne franche comte": "21 25 39 58 70 71 89 90", bourgogne: "21 58 71 89", "nouvelle aquitaine": "16 17 19 23 24 33 40 47 64 79 86 87",
+  "auvergne rhone alpes": "01 03 07 15 26 38 42 43 63 69 73 74", occitanie: "09 11 12 30 31 32 34 46 48 65 66 81 82", paca: "04 05 06 13 83 84", "provence alpes cote d azur": "04 05 06 13 83 84", provence: "04 13 83 84", corse: "20", "pays basque": "64" };
+const motsNus = s => " " + sansAccents(String(s || "").toLowerCase()).replace(/[^a-z0-9]+/g, " ").trim() + " ";
+// Rien de réglé : la ville la plus fréquente des fiches sert de lieu principal
+let villeFreq = {};
+function lieux() {
+  if (Array.isArray(S.reglages.lieux)) return S.reglages.lieux;
+  if (villeFreq.de !== S.adresses || villeFreq.n !== S.adresses.length) {
+    const n = {};
+    S.adresses.forEach(a => { const v = String(a.ville || "").replace(/^\d{5}\s+|\s*\d+e?r?$/g, "").trim(); if (v) n[v] = (n[v] || 0) + 1; });
+    villeFreq = { de: S.adresses, n: S.adresses.length, l: Object.keys(n).sort((a, b) => n[b] - n[a]).slice(0, 1) };
+  }
+  return villeFreq.l;
+}
+const principal = () => lieux().includes(S.reglages.lieuPrincipal) ? S.reglages.lieuPrincipal : lieux()[0] || "";
+// → nom d'un lieu, « ? » (ville connue mais dans aucun lieu), « » (aucune adresse)
+function lieuAuto(a) {
+  const ville = motsNus(a.ville || String(a.adresse || "").split(",").slice(-2).join(" "));
+  if (!ville.trim()) return "";
+  const l = lieux(), cp = (String(a.adresse || "").match(/\b(\d{2})\d{3}\b/) || [])[1];
+  return l.find(n => ville.includes(motsNus(n))) || l.find(n => cp && (REGIONS[motsNus(n).trim()] || "").split(" ").includes(cp)) || "?";
+}
+const lieuDe = a => lieux().includes(a.lieu) ? a.lieu : lieuAuto(a);
+const HORS = () => "Hors " + principal();
+// S.lieu : « » = principal, « * » = partout, « - » = hors principal, sinon le nom d'un lieu
+const lieuActif = () => !lieux().length ? "*" : S.lieu === "*" || S.lieu === "-" || lieux().includes(S.lieu) ? S.lieu : principal();
+function ici(a) {
+  const v = lieuActif(), l = lieuDe(a);
+  if (v === "*" || horsListe(a) && !l) return true; // un site d'info n'est nulle part : toujours visible
+  return v === "-" ? !!l && l !== principal() : l === v || (!l && v === principal()); // sans adresse : rangé avec le lieu principal
+}
+function choisirLieu(v) {
+  S.lieu = v === principal() ? "" : v;
+  try { localStorage.setItem("qf-lieu", S.lieu); } catch (e) { /* stockage bloqué */ }
+  render(true);
+}
+const btnLieu = () => !lieux().length ? "" : `<span class="blieu"><button data-act="lieu" aria-label="Changer de lieu">${ICON.swap}<b>${esc({ "*": "Partout", "-": HORS() }[lieuActif()] || lieuActif())}</b></button><button data-act="lieux" aria-label="Tous les lieux">${ICON.bas}</button></span>`;
+
+const parNom = (a, b) => epingle(b) - epingle(a) || String(a.nom).localeCompare(String(b.nom), "fr");
+const adrVisibles = () => S.adresses.filter(a => ici(a) && !horsListe(a) && S.afil.every(k => aEtat(a, k)) &&
+  (S.aview !== "Carte" || ((S.af.cat === "Toutes" || a.cat === S.af.cat) && prixOk(a.prix, S.af.prix))));
+
+const VUES_ADR = [["Liste", "list"], ["Carte", "map"], ["Radar", "radar"], ["Tableau", "tableau"]];
 function renderAdresses() {
-  const vis = adrVisibles();
+  const v = S.aview;
   const cats = ["Toutes"].concat(adrCats().filter(c => S.adresses.some(a => a.cat === c)));
-  const vues = basculeVue("aview", S.aview, [["Liste", ICON.list], ["Carte", ICON.map], ["Radar", ICON.radar]]);
-  // Radar (3e vue, v1.5.0) : les sites à surveiller ; « Add » y ajoute un site
-  if (S.aview === "Radar") return titrePage("adresses", "Adresses", "", "new-src") + vues + renderRadar();
-  return titrePage("adresses", "Adresses") +
-    blocAjout("adresses", "Ajouter une adresse", "aurl", "Coller un lien Maps…", "adr-extract", "ago", "new-adr") + vues +
-    // en Liste, les filtres passent par les flèches ▾ des en-têtes du tableau
-    (S.aview === "Liste" ? renderAdrListe() : "") +
-    (S.aview === "Liste" ? "" : blocFiltres("adresses", [
-      ["Statut", "statut", ["Tous"].concat(S.L.adrStatut), S.af, o => ({ Adoré: "♥", "À tester": "🔖" })[o], 1]]
-      .concat(cats.length > 2 ? [["Type", "cat", cats, S.af, c => EMO_ADR[c], 4]] : [])
-      .concat([["Prix", "prix", PRIX_CHOIX, S.af, null, 5]])) + renderCarte(vis));
+  return titrePage("adresses", "Adresses", "", v === "Radar" ? "new-radar" : "new-adr", btnLieu()) +
+    `<div class="modebar"><div class="seg plein">${VUES_ADR.map(([n, i]) => `<button class="${v === n ? "on" : ""}" data-act="aview" data-v="${n}" aria-pressed="${v === n}">${ICON[i]}${n}</button>`).join("")}</div></div>` +
+    (v === "Liste" || v === "Carte" ? `<div class="afil">${ETATS.slice(0, 3).map(([k, n, i]) => `<button data-e="${k}" class="${S.afil.includes(k) ? "on" : ""}" data-act="afil" data-v="${k}" aria-pressed="${S.afil.includes(k)}">${ICON[i]}${n}</button>`).join("")}</div>` : "") +
+    (v === "Radar" ? renderRadar() : v === "Tableau" ? renderTableau() : v === "Liste" ? renderAdrListe() :
+      blocFiltres("adresses", (cats.length > 2 ? [["Type", "cat", cats, S.af, adrEmo, 4]] : []).concat([["Prix", "prix", PRIX_CHOIX, S.af, null, 5]])) + renderCarte(adrVisibles()));
 }
 
-// dist : distance affichée à la place du prix (liste « les plus proches »)
-function adrLigne(a, dist) {
-  const on = epingle(a);
-  const meta = [a.style, a.ville].filter(Boolean).join(" · ");
-  // toucher la ligne : mini pop-up (Maps, itinéraire, épingler, modifier…)
-  return `<div class="item li adr" data-act="adr-pop" data-id="${esc(a.id)}"><div class="emo" data-c="${esc(a.cat)}">${adrEmo(a.cat)}</div>
-    <div class="txt">${esc(a.nom)}${meta ? `<span class="gm">${esc(meta)}</span>` : ""}</div>
-    ${a.statut === "Adoré" ? '<span class="heart" title="Adoré">♥</span>' : ""}
-    ${on ? `<span class="pinmark" aria-label="Épinglée">${ICON.pin}</span>` : ""}
-    ${dist || a.prix ? `<span class="when">${esc(dist || a.prix)}</span>` : ""}</div>`;
-}
-
-/* Liste des adresses façon tableur (v1.4.0) :
-   en-têtes de colonnes collés en haut (Nom, Style, Prix, Statut), une flèche ▾ sur chacun
-   pour trier et filtrer ; puis une carte séparée par type (Restau, Bar…) à la couleur du type. */
-const ACOLS = [["nom", "Nom", ""], ["style", "Style", ""], ["prix", "€", "r"], ["statut", "Statut", "c"]];
-const ACOL_NOM = { cat: "Type", style: "Style", prix: "Prix", statut: "Statut" };
 const prixRang = p => { const r = S.L.budget.indexOf(p); return r < 0 ? 9 : r; };
-// prix en points : ●●○ (Gratuit = 0)
-const prixPoints = p => { const n = prixRang(p); return n === 9 ? "" : n ? `<span class="dots">${"●".repeat(n)}<i>${"●".repeat(3 - n)}</i></span>` : `<span class="gratuit">Gratuit</span>`; }; // au lieu d'un « 0 » isolé
-const statutPastille = s => s ? `<span class="pst ${s === "Adoré" ? "a" : ""}">${esc(s)}</span>` : "";
-const acolActifs = () => Object.keys(S.acol).filter(k => S.acol[k].length);
-function adrTableau() {
-  const q = S.acol;
-  const vis = S.adresses.filter(a => Object.keys(q).every(k => !q[k].length || q[k].includes(a[k] || "")));
-  const { k, s } = S.atri;
-  return vis.sort((a, b) => s * (k === "prix" ? prixRang(a.prix) - prixRang(b.prix)
-    : String(a[k] || "").localeCompare(String(b[k] || ""), "fr", { numeric: true })) ||
-    String(a.nom).localeCompare(String(b.nom), "fr"));
-}
-const ACG = '<colgroup><col><col class="cst"><col class="cpx"><col class="cstat"></colgroup>';
-const adrRang = a => `<tr data-act="adr-pop" data-id="${esc(a.id)}"><td>${esc(a.nom)}</td><td>${esc(a.style || "")}</td>
-  <td class="r">${prixPoints(a.prix)}</td><td class="c">${statutPastille(a.statut)}</td></tr>`;
-const adrCarte = (cls, c, titre, l) => `<div class="tcarte ${cls}"${c !== null ? ` data-c="${esc(c)}"` : ""}>
-  <div class="tband">${titre}<span class="nb">${l.length}</span></div><table>${ACG}<tbody>${l.map(adrRang).join("")}</tbody></table></div>`;
+// prix en points : ●●○
+const prixPoints = p => { const n = prixRang(p); return n === 9 ? "" : n ? `<span class="dots">${"●".repeat(n)}<i>${"●".repeat(3 - n)}</i></span>` : `<span class="gratuit">Gratuit</span>`; };
+// dist : distance affichée à la place du prix (liste « les plus proches »)
+const adrLigne = (a, dist) => `<div class="alg" data-act="adr-pop" data-id="${esc(a.id)}"><b>${epingle(a) ? ICON.pin : ""}${esc(a.nom)}</b><span class="ast">${esc(a.style || "")}</span><span class="apx">${dist ? esc(dist) : prixPoints(a.prix)}</span>${icones(a)}</div>`;
+// Bandeau de catégorie : le toucher ouvre toutes ses fiches, quel que soit le statut
+const adrGroupe = (c, corps, n, plus) => `<div class="tcarte" ${coulCat(c)}><div class="tband"><button data-act="adr-cat" data-v="${esc(c)}"><span class="emoji garde">${esc(adrEmo(c))} </span>${esc(c || "Sans catégorie")}<span class="nb">${n}</span></button>${plus || ""}</div>${corps}</div>`;
+const parCat = l => adrCats().concat("").map(c => [c, l.filter(a => (a.cat || "") === c).sort(parNom)]).filter(g => g[1].length);
 
 function renderAdrListe() {
-  if (!S.adresses.length) return `<div class="empty"><span class="big">📍</span>Aucune adresse pour l’instant.<br>Dans Google Maps : Partager → Copier le lien, puis colle-le ici.</div>`;
-  const vis = adrTableau();
+  if (!S.adresses.length) return `<div class="empty">Aucune adresse pour l’instant.<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn primary" data-act="new-adr">Ajouter une adresse</button></div></div>`;
+  const g = parCat(adrVisibles());
+  return `<div class="tcartes">${g.map(([c, l]) => adrGroupe(c, l.map(a => adrLigne(a)).join(""), l.length)).join("") || `<div class="empty">Rien ici${lieuActif() === "*" ? "" : " · " + esc(lieuActif() === "-" ? HORS() : lieuActif())}.</div>`}</div>`;
+}
+
+/* Tableau complet : toutes les fiches, quel que soit le statut ; flèche ▾ d'un en-tête = trier et filtrer */
+const ACOLS = [["nom", "Nom", ""], ["style", "Style", ""], ["prix", "€", "r"], ["statut", "Statut", "c"]];
+const ACOL_NOM = { cat: "Type", style: "Style", prix: "Prix", statut: "Statut" };
+const acolActifs = () => Object.keys(S.acol).filter(k => S.acol[k].length);
+const valsCol = (a, k) => k === "statut" ? etatsDe(a).map(e => ETATS.find(x => x[0] === e)[1]) : [a[k] || ""];
+function adrTableau() {
+  const q = S.acol, cherche = nomCle(S.aq);
+  const vis = S.adresses.filter(a => ici(a) && Object.keys(q).every(k => !q[k].length || valsCol(a, k).some(v => q[k].includes(v))) &&
+    (!cherche || nomCle([a.nom, a.style, a.cat, a.adresse, a.notes].join(" ")).includes(cherche)));
+  const { k, s } = S.atri;
+  return vis.sort((a, b) => s * (k === "prix" ? prixRang(a.prix) - prixRang(b.prix)
+    : valsCol(a, k).join().localeCompare(valsCol(b, k).join(), "fr", { numeric: true })) || String(a.nom).localeCompare(String(b.nom), "fr"));
+}
+const ACG = '<colgroup><col><col class="cst"><col class="cpx"><col class="cstat"></colgroup>';
+const adrRang = a => `<tr data-act="adr-pop" data-id="${esc(a.id)}"><td><i class="acoul" ${coulCat(a.cat)}></i>${esc(a.nom)}</td><td>${esc(a.style || "")}</td><td class="r">${prixPoints(a.prix)}</td><td class="c">${icones(a)}</td></tr>`;
+const rangsTableau = () => { const l = adrTableau(); return l.length ? `<table>${ACG}<tbody>${l.map(adrRang).join("")}</tbody></table>` : '<div class="empty">Aucune fiche.</div>'; };
+function renderTableau() {
   const ent = ACOLS.map(([k, l, cl]) => {
     const actif = k === "nom" ? S.acol.cat.length : S.acol[k].length;
     return `<th class="${cl} ${actif ? "f" : ""}" data-act="acol" data-k="${k}">${l}<span class="ar">${actif ? "▼" : "▾"}</span></th>`;
   }).join("");
   const filtres = acolActifs().map(k => `<button class="chip on" data-act="acol-raz" data-k="${k}">${ACOL_NOM[k]} : ${esc(S.acol[k].join(", "))} ✕</button>`).join("");
-  const pins = vis.filter(epingle), autres = vis.filter(a => !epingle(a));
-  const cats = adrCats().concat(autres.some(a => !a.cat) ? [""] : []);
-  const cartes = (pins.length ? adrCarte("pin", null, `<span class="emoji garde">📌 </span>Épinglées`, pins) : "") +
-    cats.map(c => { const l = autres.filter(a => (a.cat || "") === c); return l.length ? adrCarte("", c, `<span class="emoji garde">${adrEmo(c)} </span>${esc(c || "Sans catégorie")}`, l) : ""; }).join("");
-  return (filtres ? `<div class="afiltres">${filtres}</div>` : "") +
-    `<div class="tentete"><table>${ACG}<thead><tr>${ent}</tr></thead></table></div>` +
-    `<div class="tcartes">${cartes || '<div class="empty">Aucune adresse pour ces filtres.</div>'}</div>`;
+  return `<input type="search" id="aq" class="aq" placeholder="Chercher…" aria-label="Chercher une adresse" value="${esc(S.aq)}">` +
+    (filtres ? `<div class="afiltres">${filtres}</div>` : "") +
+    `<div class="tentete"><table>${ACG}<thead><tr>${ent}</tr></thead></table></div><div class="tcarte tout" id="arangs">${rangsTableau()}</div>`;
+}
+// Toutes les fiches d'une catégorie, dans une fenêtre
+function ouvrirCat(c) {
+  const l = S.adresses.filter(a => (a.cat || "") === c && ici(a)).sort(parNom);
+  fenetre(c || "Sans catégorie", `<div class="tcarte tout"><table>${ACG}<tbody>${l.map(adrRang).join("")}</tbody></table></div>`, { cat: c });
 }
 
 // Feuille du bas d'une colonne : trier, et garder seulement certaines valeurs (plusieurs choix)
@@ -1452,12 +1525,12 @@ function ouvrirFeuilleCol(k) {
 }
 function afficherFeuilleCol() {
   const { k, fk, sel } = feuilleCol;
-  let vals = [...new Set(S.adresses.map(a => a[fk] || "").filter(Boolean))];
+  let vals = [...new Set(S.adresses.flatMap(a => valsCol(a, fk)).filter(Boolean))];
   vals = fk === "cat" ? adrCats().filter(c => vals.includes(c)) : fk === "prix" ? vals.sort((a, b) => prixRang(a) - prixRang(b))
     : vals.sort((a, b) => a.localeCompare(b, "fr"));
   const [asc, desc] = k === "prix" ? ["Moins cher", "Plus cher"] : ["A → Z", "Z → A"];
   const t = S.atri;
-  form = null; popup = null;
+  form = null; popup = null; ecran = null;
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet fcol">
     <h2>${k === "nom" ? "Nom et type" : ACOLS.find(c => c[0] === k)[1]}</h2>
     <div class="lbl">Trier</div><div class="chips">
@@ -1511,17 +1584,17 @@ async function drawMap() {
   LMAP = L.map(el, { zoomControl: false });
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(LMAP);
   pts.forEach(a => L.circleMarker([+a.lat, +a.lng], { radius: 8, weight: 2, color: "#fff", fillOpacity: 1,
-    fillColor: a.statut === "Adoré" ? "#ff641f" : "#4e69c6" }).bindPopup(popupAdr(a)).addTo(LMAP));
+    fillColor: oui(a.adore) ? "#ff641f" : a.visites && !oui(a.tester) ? "#1f8a5b" : "#4e69c6" }).bindPopup(popupAdr(a)).addTo(LMAP));
   if (MOI) { addMoi(); LMAP.setView(MOI, 15); }
   else if (pts.length) LMAP.fitBounds(L.latLngBounds(pts.map(a => [+a.lat, +a.lng])), { padding: [30, 30], maxZoom: 15 });
-  else LMAP.setView([48.8566, 2.3522], 12);
+  else LMAP.setView([46.6, 2.4], 5);
   renderNear();
 }
 
 function popupAdr(a) {
-  return `<b>${esc(a.nom)}</b>${a.statut === "Adoré" ? ' <span style="color:#ff641f">♥</span>' : ""}<br>
+  return `<b>${esc(a.nom)}</b>${oui(a.adore) ? ' <span style="color:#ff641f">♥</span>' : ""}<br>
     <span>${esc([a.style, a.ville, a.prix].filter(Boolean).join(" · "))}</span><br>
-    <a href="${esc(itineraire(a))}" target="_blank" rel="noopener">Itinéraire</a> · <button class="link" data-act="edit-adr" data-id="${esc(a.id)}">Modifier</button>`;
+    <a href="${esc(itineraire(a))}" target="_blank" rel="noopener">Itinéraire</a> · <button class="link" data-act="adr-pop" data-id="${esc(a.id)}">Fiche</button>`;
 }
 
 function addMoi() {
@@ -1566,66 +1639,113 @@ async function togglePinAdr(id) {
   ecrireChamps("adresses", a, { epingle: a.epingle });
 }
 
+// Lien Maps partagé ou collé : la fiche s'ouvre préremplie
 async function extractAdr(text) {
-  const mots = String(text || "").split("\n").join(" ").split(" ");
-  const url = mots.find(w => /^https?:\/\/./i.test(w));
+  const url = String(text || "").split(/\s+/).find(w => /^https?:\/\/./i.test(w));
   if (!url) return toast("Colle un lien qui commence par http");
   const dup = S.adresses.find(a => a.lien === url);
-  if (dup) { toast("Déjà dans tes adresses"); return openForm("adr", dup); }
-  const btn = $("#ago");
-  if (btn) { btn.disabled = true; btn.textContent = "Lecture…"; }
+  if (dup) { toast("Déjà dans tes adresses"); return ouvrirPopup("adr", dup.id); }
+  openForm("adr", { lien: url, tester: "oui" });
+  lireMaps();
+}
+// Remplit les cases vides du formulaire depuis le lien Maps
+async function lireMaps() {
+  const f = form, url = ($("#f_lien").value.match(/https?:\/\/\S+/i) || [])[0], btn = $("#ago");
+  if (!url) return champErreur("lien", "Colle un lien qui commence par http");
+  if (!estLienMaps(url)) { if (!$("#f_site").value) { setChamp("site", url); setChamp("lien", ""); } return toast("Rangé dans « Site web »"); }
+  setChamp("lien", url);
+  btn.disabled = true; btn.textContent = "Lecture…";
   try {
-    const out = await call("extractPlace", url);
-    const infos = out.infos; delete out.infos;
-    openForm("adr", out, infos);
-  } catch (e) {
-    openForm("adr", { lien: url, statut: "À tester" }, ["Lecture impossible : complète à la main."]);
-  } finally { if (btn) { btn.disabled = false; btn.textContent = "Lire"; } }
+    const r = normAdr(await call("extractPlace", url));
+    if (form !== f) return; // fenêtre fermée entre-temps
+    ["nom", "cat", "style", "prix", "adresse"].forEach(k => { if (r[k] && !$("#f_" + k).value) setChamp(k, r[k]); });
+    if (r.adresse && $("#f_adresse").value === r.adresse) f.lu = { adresse: r.adresse, ville: r.ville || villeDe(r.adresse), lat: r.lat ?? "", lng: r.lng ?? "" };
+    else if (!r.adresse && r.lat) f.lu = { adresse: $("#f_adresse").value, ville: r.ville || "", lat: r.lat, lng: r.lng };
+    setChamp("lieu", $("#f_lieu").value);
+  } catch (e) { /* message déjà affiché par call() */ }
+  finally { if (form === f) { btn.disabled = false; btn.textContent = "Lire"; } }
 }
 
-/* ---------- Radar : les sites à surveiller ---------- */
-const EMO_SRC = { "Salles de concert": "🎸", "Sites d’info": "📰", "Salles de spectacle": "🎭", Ciné: "🎬", Musées: "🏛️" };
-// catégories par défaut d'abord, puis celles créées au fil de l'eau
-function srcCats() {
-  return [...new Set((S.L.srcCat || []).concat(S.sources.map(s => s.cat).filter(Boolean).sort((a, b) => a.localeCompare(b, "fr"))))];
-}
+/* ---------- Radar : sites à surveiller (fiches cochées « Radar ») + Suivi (sujets à rechercher) ---------- */
 const domaine = u => String(u).replace(/^https?:\/\/(www[.])?/i, "").replace(/\/$/, "");
+// site web d'une fiche ; un vieux « lien » qui n'est pas un lien Maps en est un
+const siteDe = a => lienSur(a.site) || (a.lien && !estLienMaps(a.lien) ? lienSur(a.lien) : "");
+const sitesRadar = () => S.adresses.filter(a => oui(a.radar) && siteDe(a));
+const srcCats = () => adrCats().filter(c => sitesRadar().some(s => s.cat === c));
+
+// Suivi : liens = une ligne par lien, « Paris = marathon Paris 2027 » ou « Site = https://… » ; « [alerte] » à la fin = Google Alertes créée
+const RYTHMES = { "1 semaine": 7, "2 semaines": 14, "1 mois": 30, "3 mois": 91, "6 mois": 182 };
+const liensDe = o => String(o.liens || "").split("\n").map(l => l.trim()).filter(Boolean).map(l => {
+  const al = /\s*\[alerte\]$/i.test(l), t = l.replace(/\s*\[alerte\]$/i, ""), i = t.indexOf(" = ");
+  return i < 0 ? { n: t, q: t, al } : { n: t.slice(0, i).trim(), q: t.slice(i + 3).trim(), al };
+});
+const texteLiens = l => l.filter(x => x.q || x.n).map(x => `${(x.n || x.q).replace(/ = /g, " ")} = ${x.q || x.n}${x.al ? " [alerte]" : ""}`).join("\n");
+const urlLien = l => lienSur(l.q) || "https://www.google.com/search?q=" + encodeURIComponent(l.q);
+const resteSuivi = o => o.verifie ? (RYTHMES[o.rythme] || 30) - days(o.verifie, today()) : 0; // <= 0 : à vérifier
+const quandSuivi = o => { const r = resteSuivi(o); return r <= 0 ? "à vérifier" : "dans " + r + " j"; };
+const alertesOn = () => S.reglages.alertes !== "non";
+const ouvertsSuivi = {}; // id du sujet -> n° des liens ouverts depuis la dernière vérification (cet appareil, cette session)
 
 function renderRadar() {
-  const groupes = srcCats().map(c => ({ cat: c, items: S.sources.filter(s => s.cat === c) })).filter(g => g.items.length);
-  return `<div class="radar-bar">
-      <button class="btn primary" data-act="prompt">${ICON.spark} Demander à une IA</button>
-    </div>` +
-    (groupes.length ? groupes.map(g => `<div class="card srcg">
-      <div class="srch"><div class="emo" data-c="${esc(g.cat)}">${EMO_SRC[g.cat] || "📌"}</div>
-        <h3>${esc(g.cat)}<small>${g.items.length}</small></h3>
-        <button class="btn" data-act="open-cat" data-v="${esc(g.cat)}">Tout ouvrir</button></div>
-      ${g.items.map(s => `<div class="src">
-        <a class="srcl" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener"><b>${esc(s.nom)}</b><span>${esc(s.notes || domaine(s.lien))}</span></a>
-        <button class="ibtn sm" data-act="edit-src" data-id="${esc(s.id)}" title="Modifier" aria-label="Modifier">${ICON.edit}</button>
-        <a class="ibtn sm go" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener" title="Ouvrir" aria-label="Ouvrir ${esc(s.nom)}">${ICON.next}</a>
-      </div>`).join("")}</div>`).join("")
-    : `<div class="empty"><span class="big">📡</span>Aucun site pour l’instant.<br>Ajoute les salles, musées et sites que tu consultes souvent.</div>`);
+  const s = S.suivis.slice().sort((a, b) => resteSuivi(a) - resteSuivi(b)), g = parCat(S.adresses.filter(a => oui(a.radar) && ici(a)));
+  return `<div class="rtitre"><span>Suivi</span></div>` +
+    (s.length ? `<div class="tcarte suivis">${s.map(o => { const n = liensDe(o).length; return `<div class="alg" data-act="suivi-pop" data-id="${esc(o.id)}"><b>${esc(o.nom)}</b><span class="rnb">${n > 1 ? n + " liens" : ""}</span><span class="rq ${resteSuivi(o) <= 0 ? "du" : ""}">${quandSuivi(o)}</span>${alertesOn() ? `<i class="ral">${liensDe(o).some(l => l.al) ? ICON.cloche : ""}</i>` : ""}</div>`; }).join("")}</div>`
+      : `<button class="btn rvide" data-act="new-suivi">${ICON.plus} Suivre un artiste, un marathon…</button>`) +
+    `<div class="rtitre"><span>Sites</span>${sitesRadar().length ? `<button class="btn sm" data-act="prompt">${ICON.spark} Demander à une IA</button>` : ""}</div>` +
+    (g.length ? `<div class="tcartes">${g.map(([c, l]) => adrGroupe(c, l.map(a => { const u = siteDe(a);
+      return `<div class="alg rs" data-act="adr-pop" data-id="${esc(a.id)}"><b>${epingle(a) ? ICON.pin : ""}${esc(a.nom)}</b><span class="ast">${esc(a.style || a.notes || "")}</span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(a.nom)}">${ICON.ouvrir}</a>` : ""}</div>`; }).join(""), l.length,
+      l.filter(siteDe).length > 1 ? `<button class="tout-ouvrir" data-act="open-cat" data-v="${esc(c)}">Tout ouvrir</button>` : "")).join("")}</div>`
+    : `<button class="btn rvide" data-act="new-src">${ICON.plus} Ajouter un site</button>`);
 }
 
-// Ouvre tous les sites d'une catégorie. Si le navigateur bloque l'ouverture groupée,
-// on propose de les ouvrir un par un (chaque appui compte comme un clic autorisé).
-function openCat(cat) {
-  const liste = S.sources.filter(s => s.cat === cat && s.lien);
+// Ouvre plusieurs pages d'un coup. Si le navigateur bloque l'ouverture groupée,
+// on propose de les ouvrir une par une (chaque appui compte comme un clic autorisé).
+function ouvrirTout(titre, liste) {
   const bloques = [];
   liste.forEach(s => {
-    const w = window.open(lienSur(s.lien) || "about:blank", "_blank");
+    const w = window.open(s.lien, "_blank");
     if (w) { try { w.opener = null; } catch (e) { /* autre origine */ } } else bloques.push(s);
   });
   if (!bloques.length) return toast(plur(liste.length, "onglet") + " ouvert" + (liste.length > 1 ? "s" : ""));
-  form = null;
-  $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
-    <h2>${esc(cat)}</h2>
-    <div class="infos">Ton navigateur a bloqué l’ouverture groupée. Touche chaque site ci-dessous, ou autorise les pop-ups pour cette appli.</div>
-    ${bloques.map(s => `<a class="item" href="${esc(lienSur(s.lien))}" target="_blank" rel="noopener" data-act="opened">
-      <div class="txt">${esc(s.nom)}<div class="meta">${esc(domaine(s.lien))}</div></div>${ICON.next}</a>`).join("")}
-    <div class="foot"><span></span><button class="btn" data-act="close">Fermer</button></div>
-  </div></div>`;
+  fenetre(titre, `<div class="infos">Ouverture groupée bloquée par le navigateur : touche chaque lien, ou autorise les pop-ups pour cette appli.</div>
+    ${bloques.map(s => `<a class="alg" href="${esc(s.lien)}" target="_blank" rel="noopener" data-act="opened"><b>${esc(s.nom)}</b>${ICON.ouvrir}</a>`).join("")}`);
+}
+const openCat = cat => ouvrirTout(cat, sitesRadar().filter(a => a.cat === cat && ici(a)).map(a => ({ nom: a.nom, lien: siteDe(a) })));
+
+function verifierSuivi(id) {
+  const o = S.suivis.find(x => x.id === id), avant = o.verifie || "";
+  o.verifie = today(); delete ouvertsSuivi[id];
+  ecrireChamps("suivis", o, { verifie: o.verifie });
+  closeForm(); render(); vibre("ok");
+  toast("Vérifié aujourd’hui", () => { o.verifie = avant; ecrireChamps("suivis", o, { verifie: avant }); render(); });
+}
+// La cloche ouvre Google Alertes avec la recherche déjà écrite ; l'alerte se crée et se supprime là-bas, l'appli ne fait que s'en souvenir.
+function basculerAlerte(id, i) {
+  const o = S.suivis.find(x => x.id === id), l = liensDe(o);
+  l[i].al = !l[i].al; o.liens = texteLiens(l);
+  ecrireChamps("suivis", o, { liens: o.liens });
+  if (l[i].al) window.open("https://www.google.com/alerts?q=" + encodeURIComponent(l[i].q), "_blank", "noopener");
+  else toast("Retirée ici. Supprime-la aussi dans Google Alertes.");
+  render(); afficherPopup();
+}
+
+// Reprise (une fois) des anciens sites Radar en fiches cochées « Radar ». Id fixe « src-… » : deux appareils
+// écrivent la même fiche. L'ancienne collection « sources » n'est pas effacée (copie de secours).
+const CAT_SRC = { "Salles de concert": "Salle de concert", "Salles de spectacle": "Salle de spectacle", "Sites d’info": "Site d’info", Musées: "Musée" };
+const adrDepuisSource = s => ({ id: "src-" + s.id, nom: s.nom, cat: CAT_SRC[s.cat] || s.cat || "Site d’info", site: lienSur(s.lien), notes: s.notes || "", radar: "oui" });
+const jumelle = o => S.adresses.find(a => a.id === o.id) || S.adresses.find(a => nomCle(a.nom) === nomCle(o.nom) && a.cat === o.cat);
+function reprendreRadar() {
+  if (S.reglages.radarRepris || !(MODE_DEMO || (serveur.sources && serveur.adresses && serveur.donnees))) return;
+  const ops = S.sources.filter(s => s.nom).map(s => {
+    const o = adrDepuisSource(s), j = jumelle(o);
+    if (j) return ["maj", "adresses", j.id, { cat: j.cat, tester: j.tester, adore: j.adore, radar: "oui", site: siteDe(j) || o.site }];
+    const plein = {};
+    ADRESSES.keys.forEach(k => { plein[k] = o[k] || ""; });
+    return ["set", "adresses", o.id, { ...plein, ajoute: today(), cree: s.cree || Date.now() }];
+  });
+  S.reglages.radarRepris = today();
+  if (ops.length) lot(ops).catch(erreurEcriture);
+  sauverReglages(); rerendre();
 }
 
 /* ---------- prompt pour une IA ---------- */
@@ -1633,11 +1753,11 @@ const QUAND = [["soir", "Ce soir"], ["demain", "Demain"], ["we", "Ce week-end"],
 const QUOI = [["voir", "Ce que je peux voir ou faire"], ["inscr", "Les inscriptions et billetteries ouvertes"], ["deux", "Les deux"]];
 
 function openPrompt() {
-  form = null;
+  form = null; ecran = null;
   const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet" id="pform">
     <h2>Demander à une IA</h2>
-    <div class="field"><label>Sites à lui faire lire</label><div class="checks">${srcCats().filter(c => S.sources.some(s => s.cat === c)).map(c =>
+    <div class="field"><label>Sites à lui faire lire</label><div class="checks">${srcCats().filter(c => sitesRadar().some(s => s.cat === c)).map(c =>
       `<label><input type="checkbox" name="pc" value="${esc(c)}" checked> ${esc(c)}</label>`).join("")}</div></div>
     <div class="grid2">
       <div class="field"><label for="p_quand">Quand</label>${sel("p_quand", QUAND, "soir")}</div>
@@ -1649,7 +1769,7 @@ function openPrompt() {
     </div>
     <div class="field"><label for="p_plus">Précisions</label><input type="text" id="p_plus" placeholder="ex. plutôt jazz, pas trop tard, près de Bastille…"></div>
     <div class="field"><label for="p_out">Texte à coller dans l’IA</label><textarea id="p_out" class="pout" readonly></textarea></div>
-    <div class="foot"><button class="btn" data-act="close">Fermer</button>${S.sources.length ? `<button class="btn primary" data-act="copy-prompt">Copier le texte</button>` : `<button class="btn primary" disabled>Ajoute d’abord des sites</button>`}</div>
+    <div class="foot"><button class="btn" data-act="close">Fermer</button>${sitesRadar().length ? `<button class="btn primary" data-act="copy-prompt">Copier le texte</button>` : `<button class="btn primary" disabled>Ajoute d’abord des sites</button>`}</div>
   </div></div>`;
   majPrompt();
 }
@@ -1674,12 +1794,12 @@ function periode(k) {
 function buildPrompt() {
   const cats = [...document.querySelectorAll('input[name="pc"]:checked')].map(c => c.value);
   const v = id => $("#" + id).value;
-  const sites = cats.map(c => `## ${c}\n` + S.sources.filter(s => s.cat === c).map(s => `- ${s.nom} : ${s.lien}${s.notes ? " (" + s.notes + ")" : ""}`).join("\n")).join("\n\n");
+  const sites = cats.map(c => `## ${c}\n` + sitesRadar().filter(s => s.cat === c).map(s => `- ${s.nom} : ${siteDe(s)}${s.notes ? " (" + s.notes + ")" : ""}`).join("\n")).join("\n\n");
   const quoi = v("p_quoi");
   const avec = { Solo: "seul", Couple: "en couple", Amis: "entre amis" }[v("p_avec")];
   const budget = { gratuit: "uniquement des choses gratuites", 20: "moins de 20 € par personne", 50: "moins de 50 € par personne" }[v("p_budget")];
   const lignes = [
-    "Tu m’aides à choisir mes sorties à Paris. Ouvre chacune des pages ci-dessous et lis leur programmation à jour (concerts, spectacles, films, expositions, événements…).",
+    "Tu m’aides à choisir mes sorties" + (principal() ? " (" + principal() + ")" : "") + ". Ouvre chacune des pages ci-dessous et lis leur programmation à jour (concerts, spectacles, films, expositions, événements…).",
     "", sites, "",
     "Ce que je veux savoir, pour " + periode(v("p_quand")) + (avec ? ", " + avec : "") + " :"
   ];
@@ -1756,85 +1876,278 @@ function render(anim) {
   }
 }
 
+/* ---------- Fenêtres simples, bulles de choix, pop-up « Fait » ---------- */
+// une fenêtre en remplace une autre : pas d'animation rejouée
+const dejaOuvert = () => $("#modal .overlay.centre") ? " deja" : "";
+let ecran = null; // fenêtre sans fiche : { cat } tableau d'une catégorie, { fait } visite, { reglage } écran de Réglages
+const teteFen = (titre, plus) => `<div class="fxt">${titre}${plus || ""}<button class="pmini rouge" data-act="close" aria-label="Fermer">${ICON.x}</button></div>`;
+const disquette = act => `<button class="pmini vert" data-act="${act}" aria-label="Enregistrer">${ICON.disquette}</button>`;
+function fenetre(titre, corps, e, plus) {
+  form = null; popup = null; ecran = e || {};
+  $("#modal").innerHTML = `<div class="overlay centre${dejaOuvert()}" data-act="close-bg"><div class="pop fx" role="dialog" aria-label="${esc(titre)}">${teteFen(`<h3>${esc(titre)}</h3>`, plus)}<div class="fxc">${corps}</div></div></div>`;
+}
+
+// Bulle de choix : posée par-dessus, sous son bouton (ou au-dessus s'il manque de place).
+// o : { opts: [[valeur, libellé, icône?]], val (texte, ou liste si multi), multi, libre: peut créer, choisir(v) }
+let bulle = null;
+function fermerBulle() { if (bulle) { bulle.el.remove(); bulle = null; } }
+function ouvrirBulle(btn, o) {
+  fermerBulle();
+  const el = document.createElement("div");
+  el.className = "bul"; el.setAttribute("role", "listbox");
+  const saisie = o.libre || o.opts.length > 10;
+  el.innerHTML = (saisie ? `<input type="text" class="bulq" maxlength="60" placeholder="${o.libre ? "Chercher ou ajouter…" : "Chercher…"}" enterkeyhint="done">` : "") + '<div class="bull"></div>';
+  document.body.appendChild(el);
+  bulle = { el, btn, o };
+  const dessiner = () => {
+    const tape = (el.querySelector(".bulq")?.value || "").trim(), q = nomCle(tape), val = [].concat(o.val || []);
+    const l = o.opts.filter(x => !q || nomCle(x[1]).includes(q));
+    el.querySelector(".bull").innerHTML = l.map(([v, n, i]) => `<button role="option" data-bv="${esc(v)}" class="${val.includes(v) || (!val.length && v === "") ? "on" : ""}" aria-selected="${val.includes(v)}">${i || ""}<span>${esc(n)}</span></button>`).join("") +
+      (o.libre && tape && !o.opts.some(x => nomCle(x[1]) === q) ? `<button data-bv="${esc(tape)}">${ICON.plus}<span>Ajouter « ${esc(tape)} »</span></button>` : "") || '<p class="meta">Aucun résultat</p>';
+  };
+  const choisir = v => {
+    vibre("toc");
+    if (!o.multi) { fermerBulle(); return o.choisir(v); }
+    o.val = o.val.includes(v) ? o.val.filter(x => x !== v) : o.val.concat(v);
+    o.choisir(o.val); dessiner();
+  };
+  el.addEventListener("click", e => { e.stopPropagation(); const b = e.target.closest("[data-bv]"); if (b) choisir(b.dataset.bv); });
+  el.addEventListener("input", dessiner);
+  el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.querySelector("[data-bv]")?.click(); } });
+  // clavier ouvert : la bulle monte en haut de la partie visible
+  el.addEventListener("focusin", () => { el.style.top = (window.visualViewport?.offsetTop || 0) + 8 + "px"; });
+  dessiner();
+  const r = btn.getBoundingClientRect(), H = window.visualViewport?.height || innerHeight;
+  el.style.minWidth = Math.max(170, r.width) + "px";
+  const h = el.offsetHeight, w = el.offsetWidth, dessous = r.bottom + 4 + h <= H - 8;
+  el.style.left = Math.max(8, Math.min(r.left, document.documentElement.clientWidth - w - 8)) + "px";
+  el.style.top = Math.max(8, dessous ? r.bottom + 4 : r.top - h - 4 >= 8 ? r.top - h - 4 : H - h - 8) + "px";
+}
+// Toucher ailleurs ferme la bulle, sans rien déclencher dessous
+document.addEventListener("click", e => { if (bulle && !bulle.el.contains(e.target)) { e.stopPropagation(); e.preventDefault(); fermerBulle(); } }, true);
+document.addEventListener("scroll", e => { if (bulle && !bulle.el.contains(e.target) && !bulle.el.contains(document.activeElement)) fermerBulle(); }, true);
+
+// Clavier du téléphone : la fenêtre se recentre dans la partie visible, sans changer de taille
+const suivreClavier = () => { const v = window.visualViewport, h = document.documentElement.style; h.setProperty("--vh", Math.round(v.height) + "px"); h.setProperty("--vt", Math.round(v.offsetTop) + "px"); };
+if (window.visualViewport) { visualViewport.addEventListener("resize", suivreClavier); visualViewport.addEventListener("scroll", suivreClavier); suivreClavier(); }
+
+// Change des champs d'une fiche. Les statuts partent toujours ensemble : une fiche d'avant la v1.10 (champ « statut ») est ainsi convertie en entier.
+function majAdr(a, champs) {
+  Object.assign(a, champs);
+  ecrireChamps("adresses", a, { cat: a.cat, tester: a.tester, adore: a.adore, radar: a.radar, ...champs });
+}
+function basculerEtat(k) {
+  const a = S.adresses.find(x => x.id === popup.id);
+  if (k === "fait") return ouvrirFait(a.id, null);
+  majAdr(a, { [k]: oui(a[k]) ? "" : "oui" });
+  render(); vibre("ok"); afficherPopup();
+}
+
+// « Fait » : une visite de plus (i = null), ou une visite de l'historique à corriger
+function ouvrirFait(id, i) {
+  const a = S.adresses.find(x => x.id === id), v = i === null ? { d: today(), c: "" } : visites(a)[i];
+  const fait = { id, i, d: v.d, adore: oui(a.adore), tester: i === null ? false : oui(a.tester) };
+  fait.avant = JSON.stringify([fait.d, v.c, fait.adore, fait.tester]);
+  fenetre(a.nom, `<div class="frec"></div><div class="grid2"><input type="date" id="fait_d" max="${today()}" aria-label="Autre date"><button class="pil" data-act="fait-j" data-v=""><span>Sans date</span></button></div>
+    <div class="q4 q2">${["adore", "tester"].map(k => `<button data-act="fait-e" data-e="${k}">${ICON[k === "adore" ? "coeur" : "retest"]}${k === "adore" ? "Adoré" : "À re-tester"}</button>`).join("")}</div>
+    <input type="text" id="fait_c" maxlength="200" placeholder="Petit commentaire" aria-label="Commentaire" value="${esc(v.c)}">
+    ${i === null ? "" : '<button class="link sup" data-act="fait-suppr">Supprimer cette visite</button>'}`, { fait }, disquette("fait-ok"));
+  dessinerFait();
+}
+function dessinerFait() {
+  const f = ecran.fait, t = today(), l = addDays(lundi(t), -7);
+  $(".frec").innerHTML = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map(j => `<span>${j}</span>`).join("") + Array.from({ length: 14 }, (_, n) => {
+    const d = addDays(l, n), p = d === t ? "auj." : d === addDays(t, -1) ? "hier" : n === 0 || d.endsWith("-01") ? MO[+d.slice(5, 7) - 1] : "";
+    return `<button data-act="fait-j" data-v="${d}" class="${f.d === d ? "on" : ""}" ${d > t ? "disabled" : ""}>${+d.slice(8)}${p ? `<small>${p}</small>` : ""}</button>`;
+  }).join("");
+  $("#fait_d").value = f.d; $("#fait_d").classList.toggle("on", !!f.d && f.d < l);
+  $('.pil[data-act="fait-j"]').classList.toggle("on", !f.d);
+  document.querySelectorAll('[data-act="fait-e"]').forEach(b => { b.classList.toggle("on", f[b.dataset.e]); b.setAttribute("aria-pressed", f[b.dataset.e]); });
+}
+const faitModifie = () => { const f = ecran.fait; return f.i === null ? !!$("#fait_c").value.trim() || f.tester : JSON.stringify([f.d, $("#fait_c").value.trim(), f.adore, f.tester]) !== f.avant; };
+function enregistrerFait(suppr) {
+  const f = ecran.fait, a = S.adresses.find(x => x.id === f.id);
+  if (!a) return closeForm();
+  if (f.d > today()) return toast("Cette date n’est pas encore passée");
+  const avant = { visites: a.visites || "", adore: a.adore, tester: a.tester }, l = visites(a);
+  const v = { d: f.d, c: $("#fait_c").value.trim().replace(/\s+/g, " ") };
+  if (suppr) l.splice(f.i, 1); else if (f.i === null) l.push(v); else l[f.i] = v;
+  majAdr(a, suppr ? { visites: texteVisites(l) } : { visites: texteVisites(l), adore: f.adore ? "oui" : "", tester: f.tester ? "oui" : "" });
+  render(); vibre(suppr ? "suppr" : "ok"); ouvrirPopup("adr", a.id);
+  toast(suppr ? "Visite supprimée" : "Noté", () => { majAdr(a, avant); render(); if (popup) afficherPopup(); });
+}
+
+/* ---------- Réglages : catégories, styles et lieux des adresses ---------- */
+const retourReg = v => `<button class="pmini" data-act="${v}" aria-label="Retour">${ICON.prev}</button>`;
+function ecranCats() {
+  fenetre("Catégories", `${adrCats().map(c => `<button class="alg" data-act="cat-edit" data-v="${esc(c)}"><i class="acoul" ${coulCat(c)}></i><b><span class="emoji garde">${esc(adrEmo(c))} </span>${esc(c)}</b><span class="rnb">${stylesDe(c).length ? plur(stylesDe(c).length, "style") : ""}</span></button>`).join("")}
+    <button class="btn rvide" data-act="cat-edit" data-v="">${ICON.plus} Nouvelle catégorie</button>`, { reglage: "cats" }, retourReg("settings"));
+}
+// Rien n'est changé avant la disquette ; renommer suit dans les fiches, un style enlevé est vidé dans les fiches.
+function ecranCat(nom) {
+  const d = nom ? catDef(nom) : { nom: "", emo: "🏷️", coul: COULEURS[adrCats().length % COULEURS.length] };
+  const c = { ancien: nom, nom, emo: d.emo, coul: d.coul, styles: nom ? stylesDe(nom).map(s => ({ avant: s, nom: s })) : [] };
+  fenetre(nom || "Nouvelle catégorie", '<div id="catc"></div>', { reglage: "cat", c }, retourReg("cats") + disquette("cat-ok"));
+  dessinerCat(); c.avant = JSON.stringify([c.nom, c.emo, c.coul, c.styles]);
+}
+function dessinerCat() {
+  const c = ecran.c, i = catsReglees().findIndex(x => x.nom === c.ancien);
+  $("#catc").innerHTML = `<div class="catn"><input type="text" id="cat_emo" maxlength="8" value="${esc(c.emo)}" aria-label="Emoji"><input type="text" id="cat_nom" maxlength="30" placeholder="Nom" aria-label="Nom" value="${esc(c.nom)}"></div>
+    <div class="nuancier">${COULEURS.map(h => `<button data-act="cat-coul" data-v="${h}" class="${c.coul === h ? "on" : ""}" style="background:${h}" aria-label="Couleur"></button>`).join("")}</div>
+    <div class="rtitre"><span>Styles</span></div>
+    ${c.styles.map((s, n) => `<div class="lk un"><input type="text" class="cat_s" data-n="${n}" maxlength="40" value="${esc(s.nom)}" aria-label="Style"><button class="pmini rouge" data-act="cat-smoins" data-v="${n}" aria-label="Enlever">${ICON.x}</button></div>`).join("")}
+    <button class="btn rvide" data-act="cat-splus">${ICON.plus} Ajouter un style</button>
+    ${c.ancien ? `<div class="catb"><button class="link sup" data-act="cat-suppr">Supprimer</button>${i >= 0 ? `<span><button class="btn sm" data-act="cat-bouge" data-v="-1" ${i ? "" : "disabled"}>Monter</button><button class="btn sm" data-act="cat-bouge" data-v="1" ${i < catsReglees().length - 1 ? "" : "disabled"}>Descendre</button></span>` : ""}</div>` : ""}`;
+}
+function lireCat() {
+  const c = ecran.c;
+  c.nom = $("#cat_nom").value.trim(); c.emo = $("#cat_emo").value.trim();
+  document.querySelectorAll(".cat_s").forEach(i => { c.styles[+i.dataset.n].nom = i.value.trim(); });
+  return c;
+}
+const catModifiee = () => { const c = lireCat(); return JSON.stringify([c.nom, c.emo, c.coul, c.styles]) !== c.avant; };
+// copie complète des catégories affichées, prête à être changée puis enregistrée
+const copieCats = () => adrCats().map(n => { const d = catDef(n); return { nom: n, emo: d.emo || "", coul: d.coul, styles: stylesDe(n) }; });
+function enregistrerCat() {
+  const c = lireCat();
+  if (!c.nom) { $("#cat_nom").focus(); return toast("Donne un nom à la catégorie"); }
+  if (c.nom !== c.ancien && adrCats().some(n => n !== c.ancien && nomCle(n) === nomCle(c.nom))) return toast("Cette catégorie existe déjà");
+  const styles = [...new Set(c.styles.map(s => s.nom).filter(Boolean))], l = copieCats(), neuf = { nom: c.nom, emo: c.emo, coul: c.coul, styles };
+  const i = l.findIndex(x => x.nom === c.ancien);
+  if (i >= 0) l[i] = neuf; else l.push(neuf);
+  const ops = [];
+  if (c.ancien) S.adresses.filter(a => a.cat === c.ancien).forEach(a => {
+    const s = c.styles.find(x => x.avant === a.style), style = a.style ? (s ? s.nom : "") : "";
+    if (c.nom !== a.cat || style !== (a.style || "")) ops.push(["maj", "adresses", a.id, { cat: c.nom, style, tester: a.tester, adore: a.adore, radar: a.radar }]);
+  });
+  S.reglages.adrCats = l; sauverReglages();
+  if (ops.length) lot(ops).catch(erreurEcriture);
+  S.acol.cat = []; S.acol.style = []; S.af.cat = "Toutes";
+  render(); vibre("ok"); toast("Enregistré"); ecranCats();
+}
+function supprimerCat() {
+  const nom = ecran.c.ancien, n = S.adresses.filter(a => a.cat === nom).length;
+  if (n) return toast(`${plur(n, "fiche")} dedans : change d’abord leur catégorie`);
+  const avant = S.reglages.adrCats;
+  S.reglages.adrCats = copieCats().filter(c => c.nom !== nom); sauverReglages();
+  render(); ecranCats(); vibre("suppr");
+  toast("Catégorie supprimée", () => { S.reglages.adrCats = avant || CATS_DEF; sauverReglages(); render(); if (ecran?.reglage === "cats") ecranCats(); });
+}
+function bougerCat(k) {
+  const l = copieCats(), i = l.findIndex(c => c.nom === ecran.c.ancien);
+  [l[i], l[i + k]] = [l[i + k], l[i]];
+  S.reglages.adrCats = l; sauverReglages(); render(); lireCat(); dessinerCat();
+}
+function ecranLieux() {
+  fenetre("Lieux", `${lieux().map((n, i) => `<div class="alg"><button class="lprin" data-act="lieu-prin" data-v="${esc(n)}" aria-pressed="${n === principal()}"><i></i><b>${esc(n)}</b>${n === principal() ? '<span class="rnb">principal</span>' : ""}</button><button class="pmini rouge" data-act="lieu-moins" data-v="${i}" aria-label="Enlever ${esc(n)}">${ICON.x}</button></div>`).join("")}
+    <div class="lk un"><input type="text" id="lieu_n" maxlength="30" placeholder="Ville ou région" aria-label="Nouveau lieu"><button class="pmini vert" data-act="lieu-plus" aria-label="Ajouter">${ICON.plus}</button></div>`, { reglage: "lieux" }, retourReg("settings"));
+}
+function changerLieux(l, prin) {
+  S.reglages.lieux = l; S.reglages.lieuPrincipal = l.includes(prin) ? prin : l[0] || "";
+  sauverReglages(); render(); if (ecran?.reglage === "lieux") ecranLieux();
+}
+
 /* ---------- 5. Formulaires ---------- */
+// Champ : [clé, libellé, type, liste de valeurs, "half"]. Le 1er (titre) s'affiche dans l'en-tête, à côté de la disquette.
 const F_IDEE = [
-  ["nom", "Activité", "text"], ["cat", "Catégorie", "cat"], ["groupe", "Groupe (facultatif)", "groupe"], ["avec", "Avec qui", "checks", "avec"],
-  ["duree", "Durée", "select", "duree", "half"], ["lieu", "Lieu", "select", "lieu", "half"],
-  ["ie", "Intérieur / extérieur", "select", "ie", "half"], ["budget", "Niveau de prix", "select", "budget", "half"],
-  ["energie", "Énergie", "select", "energie", "half"], ["derniere", "Dernière fois", "date", "", "half"],
-  ["notes", "Notes", "textarea"]
+  ["nom", "Activité", "text"], ["cat", "Catégorie", "cat", "", "half"], ["groupe", "Groupe", "groupe", "", "half"],
+  ["avec", "Avec qui", "checks", "avec", "half"], ["duree", "Durée", "select", "duree", "half"],
+  ["lieu", "Lieu", "select", "lieu", "half"], ["ie", "Intérieur / extérieur", "select", "ie", "half"],
+  ["budget", "Niveau de prix", "select", "budget", "half"], ["energie", "Énergie", "select", "energie", "half"],
+  ["derniere", "Dernière fois", "date", "", "half"], ["notes", "Notes", "textarea"]
 ];
 const F_EVT = [
   ["titre", "Titre", "text"], ["lien", "Lien", "url"],
   ["type", "Type", "select", "type", "half"], ["zone", "Zone", "select", "zone", "half"],
-  ["lieu", "Nom du lieu", "text"], ["adresse", "Adresse", "text"],
+  ["lieu", "Nom du lieu", "text", "", "half"], ["adresse", "Adresse", "text", "", "half"],
   ["debut", "Début", "date", "", "half"], ["fin", "Fin", "date", "", "half"],
   ["prix", "Prix en €", "text", "", "half"], ["niveau", "Niveau de prix", "select", "budget", "half"],
   ["statut", "Statut", "select", "statut", "half"], ["heure", "Heure (si réservé)", "time", "", "half"],
-  ["billets", "Ouverture de la billetterie", "date"],
-  ["avec", "Avec qui", "checks", "avec"], ["desc", "Description", "textarea"]
+  ["avec", "Avec qui", "checks", "avec", "half"], ["billets", "Billetterie", "date", "", "half"], ["desc", "Description", "textarea"]
 ];
 const F_FILM = [["titre", "Titre", "text"], ["sortie", "Date de sortie", "date"], ["lien", "Lien", "url"]];
-const F_SRC = [["nom", "Nom", "text"], ["lien", "Lien", "url"], ["cat", "Catégorie", "srccat"], ["notes", "Notes", "textarea"]];
 const F_ADR = [
-  ["nom", "Nom", "text"], ["cat", "Catégorie", "adrcat", "", "half"], ["style", "Style", "style", "", "half"],
-  ["adresse", "Adresse", "text"], ["prix", "Niveau de prix", "select", "budget", "half"], ["statut", "Statut", "select", "adrStatut", "half"],
-  ["lien", "Lien (Google Maps ou site)", "url"], ["notes", "Notes", "textarea"]
+  ["nom", "Nom", "text"], ["lien", "Lien Google Maps", "maps"],
+  ["cat", "Catégorie", "adrcat", "", "half"], ["style", "Style", "style", "", "half"],
+  ["prix", "Niveau de prix", "select", "budget", "half"], ["lieu", "Lieu", "lieu", "", "half"],
+  ["etats", "", "etats"], ["adresse", "Adresse", "text"], ["site", "Site web", "url"], ["notes", "Notes", "textarea"]
 ];
+const F_SUIVI = [["nom", "Sujet", "text"], ["rythme", "Vérifier tous les", "rythme"], ["liens", "Liens : nom, puis mots ou site", "liens"]];
 // Ce qui change d'un type de fiche à l'autre (« supprime » : message après suppression)
 const KINDS = {
   idee: { fields: F_IDEE, save: "saveIdee", del: "deleteIdee", arr: "idees", req: "nom", nouveau: "Nouvelle idée", vide: "Donne un nom à l’activité", supprime: "Idée supprimée" },
   evt: { fields: F_EVT, save: "saveEvt", del: "deleteEvt", arr: "evts", req: "titre", nouveau: "Nouvel événement", vide: "Donne un titre à l’événement", supprime: "Événement supprimé" },
   film: { fields: F_FILM, arr: "medias", req: "titre", nouveau: "Nouveau film", vide: "Donne un titre au film" }, // enregistré par enregistrerFilm
-  src: { fields: F_SRC, save: "saveSource", del: "deleteSource", arr: "sources", req: "nom", nouveau: "Nouveau site", vide: "Donne un nom au site", supprime: "Site supprimé" },
-  adr: { fields: F_ADR, save: "saveAdresse", del: "deleteAdresse", arr: "adresses", req: "nom", nouveau: "Nouvelle adresse", vide: "Donne un nom à l’adresse", supprime: "Adresse supprimée" }
+  adr: { fields: F_ADR, save: "saveAdresse", del: "deleteAdresse", arr: "adresses", req: "nom", nouveau: "Nouvelle adresse", vide: "Donne un nom à l’adresse", supprime: "Adresse supprimée" },
+  suivi: { fields: F_SUIVI, save: "saveSuivi", del: "deleteSuivi", arr: "suivis", req: "nom", nouveau: "Nouveau suivi", vide: "Donne un nom au sujet", supprime: "Suivi supprimé" }
 };
 let form = null;
+
+// Listes déroulantes intégrées : une « pilule » (bouton) + un champ caché qui porte la valeur
+const PILS = ["select", "checks", "cat", "groupe", "adrcat", "style", "lieu", "rythme"];
+function choixChamp(k, type, src, v) {
+  const op = l => l.map(x => [x, x]), aucun = [["", "Aucun"]], tri = l => [...new Set(l.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+  if (type === "select") return { opts: aucun.concat(op(S.L[src].concat(v && !S.L[src].includes(v) ? v : []))) };
+  if (type === "checks") return { opts: op(S.L[src]), multi: true };
+  if (type === "cat") return { opts: op([...new Set(S.L.cat.concat(S.idees.map(i => i.cat).filter(Boolean)))]), libre: true };
+  if (type === "groupe") return { opts: aucun.concat(op(tri(S.idees.map(grp)))), libre: true }; // au tirage, un groupe compte pour une seule idée
+  if (type === "adrcat") return { opts: adrCats().map(c => [c, c, `<i class="acoul" ${coulCat(c)}></i>`]), libre: true };
+  if (type === "style") return { opts: aucun.concat(op(stylesDe($("#f_cat")?.value || ""))), libre: true };
+  if (type === "rythme") return { opts: op(Object.keys(RYTHMES)) };
+  return { opts: [["", "Automatique"]].concat(op(lieux())) }; // lieu
+}
+function textePil(type, v) {
+  if (v) return type === "checks" ? list(v).join(", ") : v;
+  if (type !== "lieu") return "";
+  const a = lieuAuto({ adresse: $("#f_adresse")?.value ?? form.base.adresse, ville: form.lu?.ville });
+  return "Auto" + (a && a !== "?" ? " : " + a : "");
+}
+function setChamp(k, v) {
+  const c = $("#f_" + k), f = form.fields.find(x => x[0] === k);
+  if (!c) return;
+  c.value = v;
+  const p = $(`#modal .pil[data-k="${k}"]`);
+  if (p) { const t = textePil(f[2], v); p.firstElementChild.textContent = t || "Choisir"; p.classList.toggle("vide", !t); }
+}
+const ligneLien = l => `<div class="lk" data-al="${l.al ? 1 : ""}"><input type="text" class="lk_n" maxlength="40" placeholder="Nom" aria-label="Nom du lien" value="${esc(l.n)}"><input type="text" class="lk_q" maxlength="500" placeholder="Mots ou https://…" aria-label="Recherche ou adresse" value="${esc(l.q)}"><button class="pmini rouge" data-act="lk-moins" aria-label="Enlever">${ICON.x}</button></div>`;
+const boutonsEtats = (o, act) => `<div class="q4">${ETATS.map(([k]) => `<button type="button" data-act="${act}" data-e="${k}" class="${aEtat(o, k) ? "on" : ""}" aria-pressed="${aEtat(o, k)}">${icEtat(o, k)}${nomEtat(o, k)}</button>`).join("")}</div>`;
 
 function fieldHtml([k, label, type, src], v) {
   const id = "f_" + k;
   let input;
-  if (type === "select") input = `<select id="${id}"><option value="">— Aucun —</option>${S.L[src].concat(v && !S.L[src].includes(v) ? v : []).map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
-  else if (type === "checks") input = `<div class="checks">${S.L[src].map(o => `<label><input type="checkbox" name="${id}" value="${esc(o)}" ${list(v).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>`;
-  else if (type === "textarea") input = `<textarea id="${id}">${esc(v)}</textarea>`;
-  else if (type === "cat" || type === "srccat") {
-    // liste proposée + saisie libre : une nouvelle catégorie se crée en la tapant
-    const cats = type === "cat" ? [...new Set(S.L.cat.concat(S.idees.map(i => i.cat).filter(Boolean)))] : srcCats();
-    input = `<input type="text" id="${id}" list="cats" value="${esc(v)}" placeholder="Choisis ou tape une nouvelle catégorie"><datalist id="cats">${cats.map(c => `<option value="${esc(c)}">`).join("")}</datalist>`;
-  } else if (type === "adrcat" || type === "style") {
-    // catégorie d'adresse ou style (indien, bistrot, art…) : propositions + saisie libre
-    const opts = type === "adrcat" ? adrCats() : [...new Set(S.adresses.map(a => a.style).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    input = `<input type="text" id="${id}" list="l_${type}" value="${esc(v)}" placeholder="${type === "style" ? "ex. indien, bistrot, art" : "Choisis ou tape"}"><datalist id="l_${type}">${opts.map(c => `<option value="${esc(c)}">`).join("")}</datalist>`;
-  } else if (type === "groupe") {
-    // sous-catégorie : au tirage, toutes les idées d'un groupe comptent pour une seule
-    const gs = [...new Set(S.idees.map(grp).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
-    input = `<input type="text" id="${id}" list="grps" value="${esc(v)}" placeholder="ex. Balade dans Paris"><datalist id="grps">${gs.map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
-  } else input = `<input type="${type}" id="${id}" value="${esc(v)}">`;
-  return `<div class="field" data-champ="${k}"><label for="${id}">${label}</label>${input}</div>`;
+  if (PILS.includes(type)) { const t = textePil(type, v); input = `<input type="hidden" id="${id}" value="${esc(v)}"><button type="button" class="pil ${t ? "" : "vide"}" data-act="pil" data-k="${k}" aria-label="${esc(label)}"><span>${esc(t || "Choisir")}</span>${ICON.bas}</button>`; }
+  else if (type === "textarea") input = `<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
+  else if (type === "etats") return form.base.id ? "" : boutonsEtats(form.base, "form-etat"); // fiche existante : statuts changés depuis la fiche
+  else if (type === "liens") input = `<div id="${id}">${(v ? liensDe({ liens: v }) : [{ n: "", q: "" }]).map(ligneLien).join("")}</div><button type="button" class="btn rvide" data-act="lk-plus">${ICON.plus} Ajouter un lien</button>`;
+  else if (type === "maps") input = `<div class="avecb"><input type="url" id="${id}" value="${esc(v)}" placeholder="Coller un lien…"><button type="button" class="btn" id="ago" data-act="lire-maps">Lire</button></div>`;
+  else input = `<input type="${type}" id="${id}" value="${esc(v)}">`;
+  return `<div class="field" data-champ="${k}"><label ${PILS.includes(type) || type === "liens" ? "" : `for="${id}"`}>${label}</label>${input}</div>`;
 }
 
 // coller : la page n'a pas pu être lue (ex. Shotgun), le bloc « coller le texte » s'ouvre directement.
 function openForm(kind, obj, infos, coller) {
-  if (kind === "evt") obj = separerLieu(Object.assign({}, obj));
-  const fields = KINDS[kind].fields;
-  form = { kind, fields, base: Object.assign({}, obj) };
+  obj = Object.assign({}, obj);
+  if (kind === "evt") obj = separerLieu(obj);
+  if (kind === "adr") obj.etats = etatsDe(obj).join(", ");
+  if (kind === "suivi" && !obj.rythme) obj.rythme = "1 mois";
+  const K = KINDS[kind], [titre, ...autres] = K.fields;
+  popup = null; ecran = null;
+  form = { kind, fields: K.fields, base: obj };
   let html = "", half = [];
   const flush = () => { if (half.length) { html += `<div class="grid2">${half.join("")}</div>`; half = []; } };
-  fields.forEach(f => { const h = fieldHtml(f, obj[f[0]]); if (f[4] === "half") half.push(h); else { flush(); html += h; } });
+  autres.forEach(f => { const h = fieldHtml(f, obj[f[0]]); if (f[4] === "half") half.push(h); else { flush(); html += h; } });
   flush();
-  const titre = obj.id ? "Modifier" : KINDS[kind].nouveau;
   const notes = (infos || []).filter(Boolean);
-  $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
-    <h2>${titre}</h2>
+  $("#modal").innerHTML = `<div class="overlay centre${dejaOuvert()}" data-act="close-bg"><div class="pop fx" role="dialog" aria-label="${obj.id ? "Modifier" : K.nouveau}">
+    ${teteFen(`<div class="field fxn"><input type="text" id="f_${titre[0]}" value="${esc(obj[titre[0]])}" placeholder="${obj.id ? titre[1] : K.nouveau}" aria-label="${titre[1]}" maxlength="300"></div>`, disquette("save"))}
+    <div class="fxc">
     ${notes.length ? `<div class="infos">${notes.map(esc).join("<br>")}</div>` : ""}
     ${kind === "evt" ? `<details class="paste" ${coller ? "open" : ""}><summary>Compléter en collant le texte de la page</summary>
       <textarea id="f_texte" placeholder="Colle ici le texte de la page de l’événement"></textarea>
       <button class="btn sm" data-act="parse-texte">Compléter la fiche</button>
       <div class="meta">Sur le téléphone : appui long sur la page → Tout sélectionner → Copier. Seules les cases vides sont remplies.</div></details>` : ""}
     ${html}
-    <div class="foot">
-      ${obj.id ? `<button class="link sup" data-act="delete">Supprimer</button>` : "<span></span>"}
-      <span style="display:flex;gap:8px"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="save">Enregistrer</button></span>
+    ${obj.id ? `<button class="link sup" data-act="delete">Supprimer</button>` : ""}
     </div></div></div>`;
   champBilletterie();
 }
@@ -1850,17 +2163,26 @@ const objForm = (kind, id) => {
   const i = infoFilm(id);
   return { id, titre: o.titre, sortie: JOUR_ISO.test(i.sortie || "") ? i.sortie : "", lien: i.lien || "" };
 };
+function ouvrirPil(btn) {
+  const k = btn.dataset.k, f = form.fields.find(x => x[0] === k), v = $("#f_" + k).value, o = choixChamp(k, f[2], f[3], v);
+  ouvrirBulle(btn, { ...o, val: o.multi ? list(v) : v, choisir: n => {
+    setChamp(k, o.multi ? S.L[f[3]].filter(x => n.includes(x)).join(", ") : n);
+    if (k === "type") champBilletterie();
+    if (f[2] === "adrcat" && n !== v && !stylesDe(n).includes($("#f_style").value)) setChamp("style", ""); // les styles changent avec la catégorie
+  } });
+}
 
 function readForm() {
   const o = Object.assign({}, form.base);
   form.fields.forEach(([k, , type]) => {
-    if (type === "checks") o[k] = [...document.querySelectorAll(`input[name="f_${k}"]:checked`)].map(c => c.value).join(", ");
+    if (type === "etats") { if (!form.base.id) o[k] = [...document.querySelectorAll('[data-act="form-etat"].on')].map(b => b.dataset.e).join(", "); }
+    else if (type === "liens") o[k] = texteLiens([...document.querySelectorAll("#modal .lk")].map(l => ({ n: l.querySelector(".lk_n").value.trim(), q: l.querySelector(".lk_q").value.trim(), al: !!l.dataset.al })));
     else o[k] = $("#f_" + k).value.trim();
   });
   return o;
 }
 
-function closeForm() { $("#modal").innerHTML = ""; form = null; popup = null; }
+function closeForm() { fermerBulle(); $("#modal").innerHTML = ""; form = null; popup = null; ecran = null; }
 
 // Erreur de saisie : sous le champ concerné (le toast apparaissait loin, par-dessus un autre champ)
 function champErreur(k, msg) {
@@ -1877,30 +2199,42 @@ function champErreur(k, msg) {
 function formModifie() {
   if (!form || !$("#f_" + form.fields[0][0])) return false;
   const o = readForm();
-  const n = (v, type) => type === "checks" ? list(v).sort().join() : String(v ?? "").trim();
+  const n = (v, type) => type === "checks" || type === "etats" ? list(v).sort().join() : type === "liens" ? texteLiens(liensDe({ liens: v })) : String(v ?? "").trim();
   return form.fields.some(([k, , type]) => n(o[k], type) !== n(form.base[k], type));
 }
 function fermerForm() {
-  if (!formModifie()) return closeForm();
+  // écrans de Réglages et pop-up « Fait » : on remonte d'un cran au lieu de tout fermer
+  const e = ecran, retour = !e ? closeForm : e.fait ? () => ouvrirPopup("adr", e.fait.id) : e.reglage === "cat" ? ecranCats : e.reglage ? openSettings : closeForm;
+  if (!(e?.fait ? faitModifie() : e?.reglage === "cat" ? catModifiee() : formModifie())) return retour();
   // Même question à 3 boutons dans toutes les applis (module commun garde-fiche.js)
   GardeFiche.demander().then(r => {
-    if (r === "enregistrer") $('#modal [data-act="save"]')?.click();
-    else if (r === "jeter") closeForm();
+    if (r === "enregistrer") $('#modal .pmini.vert')?.click();
+    else if (r === "jeter") retour();
   });
-}
-function garderForm() {
-  const foot = $("#modal .sheet .foot");
-  if (!foot || !foot.dataset.avant) return;
-  foot.innerHTML = foot.dataset.avant; delete foot.dataset.avant; foot.classList.remove("abandon");
 }
 
 /* ---------- mini pop-up de présentation (toucher une carte ou une ligne) ---------- */
 // Les actions courantes en gros boutons ; Modifier et Supprimer rangés dans le menu « ⋯ ».
 let popup = null; // { kind, id, menu }
-function ouvrirPopup(kind, id) { popup = { kind, id, menu: false }; afficherPopup(); }
+function ouvrirPopup(kind, id) { ecran = null; popup = { kind, id, menu: false }; afficherPopup(); }
 const btnPop = (act, ic, label, cls) => `<button class="pb ${cls || ""}" data-act="${act}"><i>${ic}</i>${label}</button>`;
 const lienPop = (url, ic, label, cls) => `<a class="pb ${cls || ""}" href="${esc(lienSur(url))}" target="_blank" rel="noopener"><i>${ic}</i>${label}</a>`;
 
+// Fiche d'une adresse : statuts en un toucher, liens, historique des visites
+function popAdr(o) {
+  const infos = [o.adresse || o.ville, o.prix].filter(Boolean).join(" · "), surPlace = o.adresse || o.ville || aPos(o) || estLienMaps(o.lien || ""), u = siteDe(o), l = visites(o);
+  return { kicker: esc([o.cat, o.style, lieux().includes(lieuDe(o)) ? lieuDe(o) : ""].filter(Boolean).join(" · ")),
+    coin: `<button class="pmini ${epingle(o) ? "on" : ""}" data-act="pop-pin" aria-label="Épingler" aria-pressed="${epingle(o)}">${ICON.pin}</button>`,
+    corps: boutonsEtats(o, "etat") + (infos ? `<div class="pinfo">${esc(infos)}</div>` : "") + (o.notes ? `<div class="pnotes">${esc(o.notes)}</div>` : "") +
+      `<div class="pliens">${surPlace || !u ? `<a class="btn" href="${esc(mapsUrl(o))}" target="_blank" rel="noopener">${ICON.map}Maps</a><a class="btn" href="${esc(itineraire(o))}" target="_blank" rel="noopener">${ICON.iti}Itinéraire</a>` : ""}${u ? `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${ICON.ouvrir}Site</a>` : ""}</div>` +
+      (l.length ? `<div class="phist">${l.map((v, i) => `<button data-act="visite" data-v="${i}"><time>${v.d ? esc(fmt(v.d)) : "sans date"}</time><span>${esc(v.c)}</span></button>`).join("")}</div>` : "") };
+}
+function popSuivi(o) {
+  const l = liensDe(o), vus = ouvertsSuivi[o.id] || [];
+  return { kicker: esc(`${o.rythme} · ${quandSuivi(o)}`), coin: "",
+    corps: `<div class="tcarte suivis">${l.map((x, i) => `<div class="alg"><a class="lkv" href="${esc(urlLien(x))}" target="_blank" rel="noopener" data-act="lien-vu" data-v="${i}"><b>${esc(x.n)}</b>${vus.includes(i) ? `<i data-e="fait">${ICON.check}</i>` : ""}${lienSur(x.q) ? ICON.ouvrir : ICON.loupe}</a>${alertesOn() && !lienSur(x.q) ? `<button class="pmini ${x.al ? "bleu" : ""}" data-act="alerte" data-v="${i}" aria-label="Google Alertes" aria-pressed="${x.al}">${ICON.cloche}</button>` : ""}</div>`).join("") || '<div class="empty">Aucun lien.</div>'}</div>
+      <div class="pliens">${l.length > 1 ? `<button class="btn" data-act="suivi-tout">${ICON.ouvrir}Tout ouvrir</button>` : ""}<button class="btn bvert" data-act="suivi-ok">${ICON.check}Vérifié</button></div>` };
+}
 function afficherPopup() {
   if (!popup) return;
   const K = KINDS[popup.kind], o = S[K.arr].find(x => x.id === popup.id);
@@ -1947,30 +2281,22 @@ function afficherPopup() {
     notes = o.notes || "";
     btns.push(btnPop("pop-pin", ICON.pin, epingle(o) ? "Épinglée" : "Épingler", epingle(o) ? "on" : ""));
     btns.push(btnPop("pop-faitidee", ICON.check, o.derniere === today() ? "Fait aujourd’hui ✓" : "Fait aujourd’hui", o.derniere === today() ? "r on" : ""));
-  } else {
-    vignette = `<div class="pimg" data-c="${esc(o.cat)}"><span>${adrEmo(o.cat)}</span></div>`;
-    kicker = esc([o.cat, o.style].filter(Boolean).join(" · "));
-    if (o.statut === "Adoré") etiquettes = '<span class="badge adore">♥ Adoré</span>';
-    const ligne = [o.adresse || o.ville, o.prix].filter(Boolean).join(" · ");
-    if (ligne) infos.push(`<div>${esc(ligne)}</div>`);
-    notes = o.notes || "";
-    btns.push(lienPop(mapsUrl(o), ICON.map, "Maps", "p"));
-    btns.push(lienPop(itineraire(o), ICON.iti, "Itinéraire"));
-    btns.push(btnPop("pop-pin", ICON.pin, epingle(o) ? "Épinglée" : "Épingler", epingle(o) ? "on" : ""));
   }
+  const libre = popup.kind === "adr" ? popAdr(o) : popup.kind === "suivi" ? popSuivi(o) : null; // fiches sans gros boutons ronds
+  if (libre) { vignette = ""; kicker = libre.kicker; }
   const titre = o.titre || o.nom || "(sans titre)";
   const menu = `<span class="pmenu"><button class="pmini ${popup.menu ? "on" : ""}" data-act="pop-menu" aria-label="Plus d’actions" aria-expanded="${popup.menu}">${ICON.dots}</button>
     ${popup.menu ? `<div class="pdd"><button data-act="pop-edit">${ICON.edit}Modifier</button><button class="sup" data-act="pop-del">${ICON.trash}Supprimer</button></div>` : ""}</span>`;
   // Déjà affiché (on vient d'épingler, de cocher, d'ouvrir le menu…) : on redessine sans rejouer l'ouverture
-  const deja = popup.vu && $("#modal .pop") ? " deja" : "";
+  const deja = dejaOuvert();
   popup.vu = true;
-  $("#modal").innerHTML = `<div class="overlay centre${deja}" data-act="close-bg"><div class="pop" role="dialog" aria-label="${esc(titre)}">
+  $("#modal").innerHTML = `<div class="overlay centre${deja}" data-act="close-bg"><div class="pop ${libre ? "fx" : ""}" role="dialog" aria-label="${esc(titre)}">
     <div class="ptop">${vignette}
       <div class="ptx">${kicker ? `<div class="kicker">${kicker}</div>` : ""}<h3>${esc(titre)}</h3>${etiquettes ? `<div class="pbds">${etiquettes}</div>` : ""}</div>
-      <div class="pcoin">${menu}<button class="pmini" data-act="close" aria-label="Fermer">${ICON.x}</button></div></div>
+      <div class="pcoin">${libre ? libre.coin : ""}${menu}<button class="pmini ${libre ? "rouge" : ""}" data-act="close" aria-label="Fermer">${ICON.x}</button></div></div>
     ${infos.length ? `<div class="pinfo">${infos.join("")}</div>` : ""}
     ${notes ? `<div class="pnotes">${esc(notes)}</div>` : ""}
-    <div class="pbtns">${btns.join("")}</div>
+    ${libre ? `<div class="fxc">${libre.corps}</div>` : `<div class="pbtns">${btns.join("")}</div>`}
   </div></div>`;
   // coche animée sur le bouton qu'on vient d'activer (Réservé, Épinglée, Fait aujourd'hui)
   if (popupCoche) {
@@ -2001,17 +2327,18 @@ async function saveForm(btn) {
   if (!o[K.req]) return champErreur(K.req, K.vide);
   if (form.kind === "evt" && o.debut && o.fin && o.fin < o.debut) return champErreur("fin", "La fin est avant le début");
   if (form.kind === "evt" && !o.niveau) o.niveau = niveauPrix(o.prix);
-  // adresse modifiée : on recalcule la position et la ville
-  if (form.kind === "adr" && o.adresse !== String(form.base.adresse || "")) { o.lat = ""; o.lng = ""; o.ville = ""; }
-  if (form.kind === "src") {
-    if (!o.lien) return champErreur("lien", "Ajoute le lien du site");
-    if (!/^https?:\/\//i.test(o.lien)) o.lien = "https://" + o.lien;
-    let hote = "";
-    try { hote = new URL(o.lien).hostname; } catch (e) { /* pas un lien */ }
-    if (!/\.[a-z]{2,}$/i.test(hote) || /\s/.test(o.lien)) return champErreur("lien", "Ce lien n’a pas l’air valide");
-    if (!o.cat) o.cat = "Autres";
+  if (form.kind === "adr") {
+    const complet = u => u && !/^https?:\/\//i.test(u) ? "https://" + u : u;
+    o.site = complet(o.site); o.lien = complet(o.lien);
+    if (o.lien && !estLienMaps(o.lien) && !o.site) { o.site = o.lien; o.lien = ""; }
+    if (o.site && !/^https?:\/\/[^\s/]+\.[a-z]{2,}([/?#:]\S*)?$/i.test(o.site)) return champErreur("site", "Ce lien n’a pas l’air valide");
+    // adresse modifiée : on recalcule la position et la ville (sauf si le lien Maps vient de les donner)
+    if (form.lu && form.lu.adresse === o.adresse) Object.assign(o, { ville: form.lu.ville, lat: form.lu.lat, lng: form.lu.lng });
+    else if (o.adresse !== String(form.base.adresse || "")) { o.lat = ""; o.lng = ""; o.ville = ""; }
+    if (!o.id) ["tester", "adore", "radar"].forEach(k => { o[k] = list(o.etats).includes(k) ? "oui" : ""; });
   }
-  btn.disabled = true; btn.textContent = "…";
+  if (form.kind === "suivi" && !o.liens) o.liens = texteLiens([{ n: o.nom, q: o.nom }]); // sans lien : on cherche le sujet lui-même
+  btn.disabled = true;
   if (form.kind === "film") return validerFilm(o, btn);
   try {
     const saved = await call(K.save, o);
@@ -2021,22 +2348,24 @@ async function saveForm(btn) {
     // événement lointain : on déplie « ce qui commence plus tard » pour le voir tout de suite
     if (form.kind === "evt" && saved.debut > addDays(today(), 7)) S.later = true;
     if (form.kind === "evt") S.ecat = catEvt(saved); // on montre l'onglet où il vient d'arriver
+    const faitAussi = form.kind === "adr" && list(o.etats).includes("fait") && !form.base.id;
     closeForm(); render(); vibre("ok"); toast("Enregistré");
-  } catch (e) { btn.disabled = false; btn.textContent = "Enregistrer"; }
+    if (faitAussi) ouvrirFait(saved.id, null);
+  } catch (e) { btn.disabled = false; }
 }
 
 async function validerFilm(o, btn) {
   try {
     const id = await enregistrerFilm(o);
     if (!id) {
-      btn.disabled = false; btn.textContent = "Enregistrer";
+      btn.disabled = false;
       return champErreur(o.sortie ? "titre" : "sortie", o.sortie ? "Déjà vu ou commencé dans Médiathèque" : "Déjà vu dans Médiathèque. Un autre film du même nom ? Mets sa date de sortie.");
     }
     const m = S.medias.find(x => x.id === id);
     if (S.tab === "evts") { S.ecat = "Films"; S.cal = false; }
     closeForm(); render(); vibre("ok");
     toast(m && !etatFilm(m).ou ? "Rangé dans Médiathèque (plus en salle)" : "Enregistré");
-  } catch (e) { console.error(e); toast("Échec de l’enregistrement"); btn.disabled = false; btn.textContent = "Enregistrer"; }
+  } catch (e) { console.error(e); toast("Échec de l’enregistrement"); btn.disabled = false; }
 }
 
 // Suppression immédiate, avec « Annuler » pendant quelques secondes.
@@ -2153,7 +2482,7 @@ ReglagesCommuns.init({
   excel: { exporter, importer: () => $("#file").click() },
   compte: { info: () => MODE_DEMO ? "Mode démo : sur cet appareil seulement" : `Connecté : ${S.compte}`, synchro: MODE_DEMO ? null : blocSync,
     deconnecter: MODE_DEMO ? null : () => { if (!confirm("Se déconnecter ? Tes données restent dans ton compte.")) return; closeForm(); S.pret = false; seDeconnecter(); } },
-  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre", "qf-vue-expos", "qf-vue-theatre"] },
+  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre", "qf-vue-expos", "qf-vue-theatre", "qf-lieu"] },
   // La touche retour est gérée ici par synchroHisto (elle voit aussi .rc-ecran)
   garde: { ouvrir: () => null, fermer: () => {} },
   apres: () => majSynchro()
@@ -2178,7 +2507,7 @@ const vueDepart = (nom, k, choix) => ({ nom, choix, lire: () => choix.some(c => 
 } });
 
 function openSettings() {
-  form = null; importEnAttente = null;
+  form = null; popup = null; ecran = null; importEnAttente = null;
   $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet">
     <h2>Réglages</h2>
     <div id="reglages-communs"></div>
@@ -2190,6 +2519,11 @@ function openSettings() {
   ReglagesCommuns.dessiner($("#reglages-communs"), {
     avant: uid ? [
       { titre: "Carnet", lignes: [{ nom: "Notes", ouvrir: () => { closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); } }] },
+      { titre: "Adresses", lignes: [
+        { nom: "Catégories et styles", ouvrir: ecranCats },
+        { nom: "Lieux", valeur: principal(), ouvrir: ecranLieux },
+        { nom: "Google Alertes", interrupteur: true, lire: alertesOn, changer: v => { S.reglages.alertes = v ? "oui" : "non"; sauverReglages(); render(); } }
+      ] },
       { titre: "Au démarrage", lignes: [
         vueDepart("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]]),
         vueDepart("À venir", "vueEvts", [["Liste", "Liste"], ["Calendrier", "Calendrier"]])
@@ -2204,7 +2538,7 @@ function openSettings() {
 }
 
 // Largeur des colonnes Excel (en caractères) ; 14 par défaut
-const LARGEURS = { nom: 34, titre: 34, desc: 50, notes: 40, lien: 40, image: 30, adresse: 34, lieu: 26, avec: 18, cat: 16, style: 16, ville: 14, groupe: 20 };
+const LARGEURS = { nom: 34, titre: 34, desc: 50, notes: 40, lien: 40, image: 30, adresse: 34, lieu: 26, avec: 18, cat: 16, style: 16, ville: 14, groupe: 20, visites: 40, site: 40, liens: 70 };
 
 // Date « 2026-10-20 » -> vraie date Excel (affichée 20/10/2026)
 function versExcel(k, v) {
@@ -2283,6 +2617,7 @@ function cibleImport(s) {
   const h = Object.keys(s.rows[0] || {}).map(norm);
   const n = norm(s.name);
   if (n === "films") return FILMS;
+  if (/^suivis?$/.test(n)) return SUIVIS;
   if (/idee/.test(n) || h.includes("activite")) return IDEES;
   if (/evenement/.test(n) || h.includes("titre")) return EVTS;
   if (/adresse/.test(n) || h.includes("style")) return ADRESSES;
@@ -2335,6 +2670,12 @@ function rowToObj(T, row) {
     if (avec.length) o.avec = avec.join(", ");
   }
   if (o.id !== undefined) o.id = idPropre(o.id);
+  // Excel d'avant la v1.10.0 : une seule colonne « Statut »
+  if (T === ADRESSES && !("tester" in o)) {
+    const s = Object.keys(row).find(c => norm(c) === "statut");
+    Object.assign(o, normAdr({ cat: o.cat, statut: (s && String(row[s]).trim()) || "À tester" }));
+    delete o.statut; if (o.cat === undefined) delete o.cat;
+  }
   if (T === FILMS) {
     // le film doit exister dans Médiathèque (son propre Excel le restaure, avec un autre id possible)
     const m = S.medias.find(x => x.id === o.id) || S.medias.find(x => memeFilm(x, o.titre, +String(o.sortie || "").slice(0, 4) || null));
@@ -2371,7 +2712,6 @@ function fusion(T, rows, simuler, aEcrire) {
         if (!o.niveau) o.niveau = niveauPrix(o.prix);
       }
       if (T === ADRESSES) {
-        if (!o.statut) o.statut = "À tester";
         if (!o.ajoute) o.ajoute = today();
         if (!o.ville) o.ville = villeDe(o.adresse);
       }
@@ -2394,13 +2734,19 @@ function fusion(T, rows, simuler, aEcrire) {
 }
 
 function importer(sheets, simuler) {
-  const res = { idees: { ajout: 0, maj: 0 }, evts: { ajout: 0, maj: 0 }, sources: { ajout: 0, maj: 0 }, adresses: { ajout: 0, maj: 0 }, films: { ajout: 0, maj: 0 }, ignores: [], notes: "" };
+  const res = { idees: { ajout: 0, maj: 0 }, evts: { ajout: 0, maj: 0 }, sources: { ajout: 0, maj: 0 }, adresses: { ajout: 0, maj: 0 }, films: { ajout: 0, maj: 0 }, suivis: { ajout: 0, maj: 0 }, ignores: [], notes: "" };
   const aEcrire = [];
   sheets.forEach(s => {
     if (norm(s.name) === "notes") { res.notes = s.notes; return; }
-    const T = s.rows.length ? cibleImport(s) : null;
+    let T = s.rows.length ? cibleImport(s) : null, rows = s.rows;
+    // vieil onglet « Sources » : devient des adresses « Radar »
+    if (T === SOURCES) {
+      T = ADRESSES;
+      rows = rows.map(l => rowToObj(SOURCES, l)).filter(Boolean).map(l => { const o = adrDepuisSource({ ...l, id: l.id || newId() }), j = jumelle(o); if (j) o.id = j.id;
+        return Object.fromEntries(ADRESSES.keys.map((k, i) => [ADRESSES.headers[i], o[k] || ""])); });
+    }
     if (!T) { if (s.rows.length) res.ignores.push(s.name); return; }
-    const r = fusion(T, s.rows, simuler, aEcrire);
+    const r = fusion(T, rows, simuler, aEcrire);
     res[T.arr].ajout += r.ajout;
     res[T.arr].maj += r.maj;
   });
@@ -2430,9 +2776,9 @@ async function importFile(file) {
       ? { name: ws.name, rows: [], notes: texteNotes(ws) }
       : { name: ws.name, rows: lignesFeuille(ws) });
     const r = importer(sheets, true);
-    const total = ["idees", "evts", "sources", "adresses", "films"].reduce((n, k) => n + r[k].ajout + r[k].maj, 0);
+    const total = ["idees", "evts", "adresses", "films", "suivis"].reduce((n, k) => n + r[k].ajout + r[k].maj, 0);
     if (!total && !r.nouvellesNotes) {
-      box.innerHTML = '<div class="infos">Rien à importer : aucun onglet ne ressemble à Idées, Événements, Adresses ou Sources.</div>';
+      box.innerHTML = '<div class="infos">Rien à importer : aucun onglet ne ressemble à Idées, Événements, Adresses ou Suivi.</div>';
       return;
     }
     importEnAttente = sheets;
@@ -2440,7 +2786,7 @@ async function importFile(file) {
         <b>Idées</b> : ${plur(r.idees.ajout, "nouvelle")}, ${r.idees.maj} mise${r.idees.maj > 1 ? "s" : ""} à jour<br>
         <b>Événements</b> : ${r.evts.ajout} nouveau${r.evts.ajout > 1 ? "x" : ""}, ${r.evts.maj} mis à jour<br>
         ${r.films.ajout + r.films.maj ? `<b>Films</b> : ${plur(r.films.ajout + r.films.maj, "date")} de sortie<br>` : ""}
-        <b>Radar</b> : ${r.sources.ajout} nouveau${r.sources.ajout > 1 ? "x" : ""} site${r.sources.ajout > 1 ? "s" : ""}, ${r.sources.maj} mis à jour<br>
+        ${r.suivis.ajout + r.suivis.maj ? `<b>Suivi</b> : ${plur(r.suivis.ajout + r.suivis.maj, "sujet")}<br>` : ""}
         <b>Adresses</b> : ${plur(r.adresses.ajout, "nouvelle")}, ${r.adresses.maj} mise${r.adresses.maj > 1 ? "s" : ""} à jour
         ${r.nouvellesNotes ? "<br><b>Notes</b> : ajoutées à la suite des tiennes" : ""}
         ${r.ignores.length ? "<br>Onglets ignorés : " + r.ignores.map(esc).join(", ") : ""}</div>
@@ -2496,9 +2842,50 @@ document.addEventListener("click", async e => {
     case "later": S.later = !S.later; render(); break;
     case "af": S.af[el.dataset.k] = el.dataset.v; render(); break;
     case "aview": S.aview = el.dataset.v; render(true); break;
-    case "adr-extract": extractAdr($("#aurl").value); break;
-    case "new-adr": openForm("adr", { statut: "À tester" }); break;
-    case "edit-adr": openForm("adr", S.adresses.find(x => x.id === id)); break;
+    case "new-adr": openForm("adr", { tester: "oui" }); break;
+    case "afil": S.afil = S.afil.includes(el.dataset.v) ? S.afil.filter(k => k !== el.dataset.v) : S.afil.concat(el.dataset.v); render(); break;
+    case "adr-cat": ouvrirCat(el.dataset.v); break;
+    case "lieu": choisirLieu(lieuActif() === principal() ? "-" : principal()); break;
+    case "lieux": ouvrirBulle(el.closest(".blieu"), { val: lieuActif(), choisir: choisirLieu,
+      opts: [[principal(), principal()], ["-", HORS()]].concat(lieux().filter(l => l !== principal()).map(l => [l, l]), [["*", "Partout"]]) }); break;
+    // fiche d'une adresse
+    case "etat": basculerEtat(el.dataset.e); break;
+    case "visite": ouvrirFait(popup.id, +el.dataset.v); break;
+    case "fait-j": ecran.fait.d = el.dataset.v; dessinerFait(); break;
+    case "fait-e": ecran.fait[el.dataset.e] = !ecran.fait[el.dataset.e]; dessinerFait(); break;
+    case "fait-ok": enregistrerFait(); break;
+    case "fait-suppr": enregistrerFait(true); break;
+    // formulaires
+    case "pil": ouvrirPil(el); break;
+    case "form-etat": el.classList.toggle("on"); el.setAttribute("aria-pressed", el.classList.contains("on")); break;
+    case "lire-maps": lireMaps(); break;
+    case "lk-plus": $("#f_liens").insertAdjacentHTML("beforeend", ligneLien({ n: "", q: "" })); $("#f_liens").lastElementChild.querySelector("input").focus(); break;
+    case "lk-moins": el.closest(".lk").remove(); break;
+    // Suivi
+    case "new-radar": ouvrirBulle(el, { opts: [["suivi", "Suivre un sujet", ICON.loupe], ["site", "Ajouter un site", ICON.ouvrir]], choisir: v => openForm(...(v === "suivi" ? ["suivi", {}] : ["adr", { radar: "oui" }])) }); break;
+    case "new-suivi": openForm("suivi", {}); break;
+    case "suivi-pop": ouvrirPopup("suivi", id); break;
+    case "lien-vu": (ouvertsSuivi[popup.id] ||= []).push(+el.dataset.v); setTimeout(() => { if (popup) afficherPopup(); }, 0); break; // après l'ouverture du lien
+    case "suivi-tout": { const o = S.suivis.find(x => x.id === popup.id), l = liensDe(o); ouvertsSuivi[o.id] = l.map((_, i) => i); afficherPopup(); ouvrirTout(o.nom, l.map(x => ({ nom: x.n, lien: urlLien(x) }))); break; }
+    case "suivi-ok": verifierSuivi(popup.id); break;
+    case "alerte": basculerAlerte(popup.id, +el.dataset.v); break;
+    // Réglages des adresses
+    case "cats": fermerForm(); break;
+    case "cat-edit": ecranCat(el.dataset.v); break;
+    case "cat-coul": lireCat().coul = el.dataset.v; dessinerCat(); break;
+    case "cat-splus": lireCat().styles.push({ avant: "", nom: "" }); dessinerCat(); [...document.querySelectorAll(".cat_s")].pop().focus(); break;
+    case "cat-smoins": lireCat().styles.splice(+el.dataset.v, 1); dessinerCat(); break;
+    case "cat-ok": enregistrerCat(); break;
+    case "cat-suppr": supprimerCat(); break;
+    case "cat-bouge": bougerCat(+el.dataset.v); break;
+    case "lieu-prin": S.lieu = ""; changerLieux(lieux(), el.dataset.v); break;
+    case "lieu-moins": { const l = lieux().slice(), p = principal(), avant = l.slice(); l.splice(+el.dataset.v, 1); changerLieux(l, p); vibre("suppr"); toast("Lieu enlevé", () => changerLieux(avant, p)); break; }
+    case "lieu-plus": {
+      const n = $("#lieu_n").value.trim();
+      if (!n) { $("#lieu_n").focus(); break; }
+      if (lieux().some(l => nomCle(l) === nomCle(n))) { toast("Déjà dans tes lieux"); break; }
+      changerLieux(lieux().concat(n), principal() || n); break;
+    }
     // mini pop-up : ouvrir, menu ⋯, et ses actions
     case "ev-pop": ouvrirPopup("evt", id); break;
     case "film-pop": ouvrirPopup("film", id); break;
@@ -2554,7 +2941,7 @@ document.addEventListener("click", async e => {
     case "fopen": S.fopen[el.dataset.v] = !S.fopen[el.dataset.v]; render(); break;
     case "add-open": {
       S.addOpen[el.dataset.v] = !S.addOpen[el.dataset.v]; render();
-      const champ = $(el.dataset.v === "evts" ? "#url" : "#aurl");
+      const champ = $("#url");
       if (champ) champ.focus();
       break;
     }
@@ -2563,8 +2950,7 @@ document.addEventListener("click", async e => {
 
     case "settings": openSettings(); break;
     case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); window.scrollTo(0, 0); break;
-    case "new-src": openForm("src", { cat: "" }); break;
-    case "edit-src": openForm("src", S.sources.find(x => x.id === id)); break;
+    case "new-src": openForm("adr", { radar: "oui" }); break;
     case "open-cat": openCat(el.dataset.v); break;
     case "opened": el.style.opacity = ".45"; break;
     case "prompt": openPrompt(); break;
@@ -2587,18 +2973,20 @@ document.addEventListener("click", async e => {
     case "save": saveForm(el); break;
     case "delete": deleteForm(el); break;
     case "close": case "close-bg": fermerForm(); break;
-    case "abandon": closeForm(); break;
-    case "garder": garderForm(); break;
   }
 });
 document.addEventListener("change", e => {
   if (e.target.id === "file" && e.target.files[0]) importFile(e.target.files[0]);
   if (e.target.closest("#pform")) majPrompt();
-  if (e.target.id === "f_type") champBilletterie();
+  if (e.target.id === "fait_d" && ecran?.fait) { ecran.fait.d = e.target.value; dessinerFait(); }
+  if (e.target.id === "f_adresse" && form?.kind === "adr") setChamp("lieu", $("#f_lieu").value); // « Auto : … » suit l'adresse
 });
 document.addEventListener("input", e => {
   if (e.target.closest("#pform") && e.target.id !== "p_out") majPrompt();
   if (e.target.id === "q") { S.q = e.target.value; $("#items").innerHTML = renderItems(); }
+  if (e.target.id === "aq") { S.aq = e.target.value; $("#arangs").innerHTML = rangsTableau(); }
+  // lien Maps collé d'un coup : lu tout de suite
+  if (e.target.id === "f_lien" && form?.kind === "adr" && e.inputType === "insertFromPaste") lireMaps();
   if (e.target.id === "notes") noteChanged(e.target.value);
   const err = e.target.closest(".field.err");
   if (err) { err.classList.remove("err"); err.querySelector(".ferr")?.remove(); }
@@ -2608,8 +2996,8 @@ document.addEventListener("input", e => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveNotesNow(); else ranger(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "url") extract(e.target.value);
-  if (e.key === "Enter" && e.target.id === "aurl") extractAdr(e.target.value);
-  if (e.key === "Escape" && (form || popup)) fermerForm();
+  if (e.key === "Enter" && e.target.id === "lieu_n") $('[data-act="lieu-plus"]').click();
+  if (e.key === "Escape") { if (bulle) fermerBulle(); else if (form || popup || ecran) fermerForm(); }
 });
 
 /* ---------- Bouton Retour du téléphone (v1.7.0) ---------- */
@@ -2617,7 +3005,7 @@ document.addEventListener("keydown", e => {
 // Paramètres, Améliorations, écran Notes), on ajoute une étape à l'historique : Retour la ferme.
 // Depuis l'écran principal, Retour quitte l'appli comme avant.
 let coucheEnHisto = false, popIgnores = 0;
-const coucheOuverte = () => !!($("#modal").innerHTML.trim() || document.querySelector(".ni-ecran, .rc-ecran") || S.tab === "notes");
+const coucheOuverte = () => !!($("#modal").innerHTML.trim() || document.querySelector(".ni-ecran, .rc-ecran, .bul") || S.tab === "notes");
 function synchroHisto() {
   const o = coucheOuverte();
   if (o && !coucheEnHisto) { history.pushState({ qf: 1 }, ""); coucheEnHisto = true; }
@@ -2627,7 +3015,8 @@ function synchroHisto() {
 window.addEventListener("popstate", () => {
   if (popIgnores) { popIgnores--; return; }
   coucheEnHisto = false;
-  if (document.querySelector(".ni-ecran")) NotesIdees.fermer();
+  if (bulle) fermerBulle();
+  else if (document.querySelector(".ni-ecran")) NotesIdees.fermer();
   else if (document.querySelector(".rc-ecran")) document.querySelector(".rc-retour-b").click();
   else if ($("#modal").innerHTML.trim()) fermerForm(); // formulaire modifié : demande d'abord
   else if (S.tab === "notes") { saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); }

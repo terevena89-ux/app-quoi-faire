@@ -1,5 +1,16 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.0 — 2026-12-23
+- Adresses devient un répertoire général. Quatre statuts qui se cumulent : À tester, Adoré, Fait, Radar. Une adresse déjà faite et à tester devient « À re-tester ».
+- Quatre vues : Liste, Carte, Radar, Tableau. Toucher le nom d’une catégorie montre toutes ses fiches. Les épinglées sont simplement en haut de leur catégorie.
+- Bouton « Fait » : date (14 derniers jours, autre date ou sans date), Adoré, À re-tester et petit commentaire. Chaque visite est gardée dans la fiche.
+- Bouton de lieu : du lieu principal à « Hors … » en un toucher, tous les lieux par la flèche.
+- Radar plus compact, relié aux adresses : toucher le nom ouvre la fiche. Les anciens sites sont repris automatiquement.
+- Suivi : des sujets à vérifier régulièrement (artiste, marathons…), avec plusieurs recherches ou sites par sujet. Google Alertes en option.
+- Réglages : catégories, styles de chaque catégorie, lieux, Google Alertes. Bar et Café sont réunis dans « Bar & café ».
+- Nouvelles fenêtres d’ajout et de modification pour toutes les fiches, avec listes intégrées.
+- Excel : nouvelles colonnes et onglet Suivi. Les anciens fichiers se réimportent toujours.
+
 ## v1.9.1 — 2026-12-23
 - Expos de nouveau en grandes cartes. Expos et Théâtre : petit bouton à droite des filtres pour passer des cartes aux lignes (retenu par onglet, sur chaque appareil).
 - Passés et faits plus discrets : petit texte gris en bas, puis lignes grises sans image.

@@ -1,5 +1,9 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.3 — 2026-12-23
+- Corrigé : Radar, Adoré et À tester ne réagissaient pas et ne s’enregistraient pas sur les fiches où une information manquait.
+- Liste et Carte : À tester, Adoré et Fait se choisissent un seul à la fois (retoucher pour tout revoir).
+
 ## v1.10.2 — 2026-12-23
 - Interrupteur Radar corrigé : il glisse sur place, et la fiche ne remonte plus en haut quand on le touche.
 - Radar se change aussi dans « Modifier ».

@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.10.2";
+const VERSION = "v1.10.3";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -150,6 +150,8 @@ function erreurEcriture(err, nom) {
 }
 // On n'attend pas la réponse du serveur : hors ligne, Firestore garde l'écriture
 // en attente et l'envoie tout seul au retour du réseau.
+// Firestore s'arrête net (erreur immédiate, pas une promesse) sur un champ « undefined » : toujours filtrer avant d'écrire.
+const definis = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 function ecrire(arr, o) {
   if (MODE_DEMO) return sauverDemo();
   const propre = {};
@@ -160,7 +162,7 @@ function ecrire(arr, o) {
 // écraser une modification faite entre-temps sur un autre appareil.
 function ecrireChamps(arr, o, champs) {
   if (MODE_DEMO) return sauverDemo();
-  updateDoc(doc(coll(arr), String(o.id)), champs).catch(e => erreurEcriture(e, o.nom || o.titre));
+  updateDoc(doc(coll(arr), String(o.id)), definis(champs)).catch(e => erreurEcriture(e, o.nom || o.titre));
 }
 function effacer(arr, id) {
   if (MODE_DEMO) return sauverDemo();
@@ -184,7 +186,7 @@ function lot(ops) {
     ops.slice(k, k + 400).forEach(([act, arr, id, d]) => {
       const ref = arr === "medias" ? doc(collMedias(), id) : doc(coll(arr), id);
       if (act === "del") return b.delete(ref);
-      let o = { ...d };
+      let o = definis(d);
       if (arr === "medias") { delete o.id; o.maj = serverTimestamp(); } // même format que Médiathèque
       else if (act === "set") o.id = id;
       act === "set" ? b.set(ref, o) : b.update(ref, o);
@@ -2035,10 +2037,11 @@ function majAdr(a, champs) {
 function basculerEtat(k) {
   const a = S.adresses.find(x => x.id === popup.id);
   if (k === "fait") return ouvrirFait(a.id, null);
-  majAdr(a, { [k]: oui(a[k]) ? "" : "oui" });
+  const on = !oui(a[k]);
   // sur place : redessiner la fiche ferait sauter l'interrupteur et remonter le défilement
-  const b = $(`#modal [data-act="etat"][data-e="${k}"]`), on = oui(a[k]);
+  const b = $(`#modal [data-act="etat"][data-e="${k}"]`);
   if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  majAdr(a, { [k]: on ? "oui" : "" });
   render(); vibre("ok");
 }
 
@@ -2954,7 +2957,7 @@ document.addEventListener("click", async e => {
     case "af": S.af[el.dataset.k] = el.dataset.v; render(); break;
     case "aview": S.aview = el.dataset.v; render(true); break;
     case "new-adr": openForm("adr", { tester: "oui" }); break;
-    case "afil": S.afil = S.afil.includes(el.dataset.v) ? S.afil.filter(k => k !== el.dataset.v) : S.afil.concat(el.dataset.v); render(); break;
+    case "afil": S.afil = S.afil.includes(el.dataset.v) ? [] : [el.dataset.v]; render(); break;
     case "adr-cat": ouvrirCat(el.dataset.v); break;
     case "lieu": choisirLieu(lieuActif() === principal() ? "-" : principal()); break;
     case "lieux": ouvrirBulle(el.closest(".blieu"), { val: lieuActif(), choisir: choisirLieu,

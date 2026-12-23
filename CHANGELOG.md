@@ -1,5 +1,12 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.12.0 — 2026-12-23
+- Téléphone : quatre onglets en bas, À venir, Adresses, Radar et Idées. L’appli s’ouvre sur À venir.
+- À venir commence par un Résumé : les 7 prochains jours (vert = réservé, pointillé = pas encore ; toucher un jour ouvre le calendrier), ce qui finit dans les 30 jours, et les films en salle. Retoucher l’onglet À venir y ramène.
+- Radar a son propre onglet, avec le nombre de sujets à vérifier.
+- L’encart « À ne pas rater » quitte Idées : le Résumé le remplace.
+- PC : Idées passe sous Radar dans la barre, et les films en salle s’ajoutent à l’Accueil.
+
 ## v1.11.0 — 2026-12-23
 - Vraie version PC (fenêtre de 1000 px ou plus). Le téléphone ne change pas.
 - Barre à gauche, réductible : Accueil, Idées, À venir et Adresses avec leurs catégories, Radar, Réglages.

@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.11.0";
+const VERSION = "v1.12.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -110,7 +110,7 @@ let SHARED = MODE_DEMO ? "" : (() => {
 })();
 
 const S = {
-  idees: [], evts: [], sources: [], adresses: [], suivis: [], films: [], medias: [], notes: "", ameliorations: "", L: LISTES, tab: "idees", picks: [],
+  idees: [], evts: [], sources: [], adresses: [], suivis: [], films: [], medias: [], notes: "", ameliorations: "", L: LISTES, tab: "evts", picks: [],
   pret: false, compte: "",
   // filtres communs au tirage et à la liste d'idées
   f: { avec: "Couple", duree: "Soirée", ou: "Peu importe", meteo: "Peu importe", budget: "Tout" },
@@ -121,10 +121,10 @@ const S = {
   afil: [], aq: "", lieu: qfLire("qf-lieu", ""),
   // tableau des adresses : tri par colonne et filtres à plusieurs choix (flèches ▾ des en-têtes)
   atri: { k: "nom", s: 1 }, acol: { cat: [], style: [], prix: [], statut: [] },
-  // À venir : ecat = onglet (Expos, Théâtre…), cal = calendrier ouvert ; calMode : Semaine / Mois
+  // À venir : ecat = onglet (Résumé, Expos, Théâtre… ; PC : « Tout »), cal = calendrier ouvert ; calMode : Semaine / Mois
   fopen: {}, // filtres dépliés, par onglet
   addOpen: {}, // cadre « Ajouter » déplié, par onglet
-  ecat: "Expos", cal: false, calMode: "Mois", calWeek: "", calMonth: "", calDay: "",
+  ecat: "Résumé", cal: false, calMode: "Mois", calWeek: "", calMonth: "", calDay: "",
   // vues ouvertes au démarrage, choisies dans Paramètres (synchronisées entre appareils)
   reglages: { vueIdees: "tirage", vueEvts: "Liste" }
 };
@@ -842,9 +842,6 @@ function blocFiltres(zone, lignes) {
 
 function renderIdees() {
   if (pc()) return pcIdees();
-  const t = today();
-  // films à l'affiche exclus : ils n'ont pas de vraie date limite
-  const urgents = evSorted().filter(e => !e.st.arch && !e.st.ouvert && e.st.key !== "9999" && days(t, e.st.key) <= 14).slice(0, 3);
   const quand = { Soirée: "ce soir", "Demi-journée": "cet aprèm", Journée: "aujourd’hui" }[S.f.duree] || "aujourd’hui";
   const seg = [["tirage", ICON.dice, "Tirage"], ["liste", ICON.list, "Liste"]].map(([m, ic, l]) =>
     `<button class="${S.mode === m ? "on" : ""}" data-act="mode" data-v="${m}" aria-pressed="${S.mode === m}">${ic} ${l}</button>`).join("");
@@ -854,14 +851,12 @@ function renderIdees() {
       ["J’ai", "duree", S.L.duree.slice(), S.f, null, 2],
       ["Où", "ou", ["Peu importe", "Maison", "Dehors", "Hors IDF"], S.f, null, 3],
       ["Météo", "meteo", ["Peu importe", "Il pleut"], S.f, null, 4],
-      ["Prix", "budget", PRIX_CHOIX, S.f, null, 5]]) +
-    (urgents.length ? `<div class="alert"><div class="eyebrow">À ne pas rater</div>${urgents.map(e =>
-      `<div class="ln"><span>${esc(e.titre)}</span><strong>${esc(e.st.label)}</strong></div>`).join("")}</div>` : "");
+      ["Prix", "budget", PRIX_CHOIX, S.f, null, 5]]);
   return `<section class="hero"><h2>On fait quoi ${quand}&nbsp;?</h2>${btnAjout("new-idee")}${btnReglages()}</section>` +
     (S.mode === "liste" ? renderListe(seg, apres) : renderTirage(seg, apres));
 }
 
-// apres : filtres et « À ne pas rater », placés juste sous la bascule de vue
+// apres : filtres, placés juste sous la bascule de vue
 function renderTirage(seg, apres) {
   const picks = S.picks.map(id => S.idees.find(i => i.id === id)).filter(Boolean);
   const n = entrees(S.idees.filter(matches)).length;
@@ -917,8 +912,8 @@ function blocAjout(zone, titre, idChamp, aide, actLire, idBtn, actMain) {
 
 function renderEvts() {
   if (pc()) return pcEvts();
-  const presents = CATS.filter(c => c !== "Autres" || S.evts.some(e => catEvt(e) === c));
-  if (!presents.includes(S.ecat)) S.ecat = "Expos";
+  const presents = ["Résumé"].concat(CATS.filter(c => c !== "Autres" || S.evts.some(e => catEvt(e) === c)));
+  if (!presents.includes(S.ecat)) S.ecat = "Résumé";
   const cat = S.ecat, film = cat === "Films" && !S.cal;
   const btnCal = `<button class="gear ${S.cal ? "on" : ""}" data-act="cal-open" aria-pressed="${S.cal}" title="Calendrier" aria-label="Calendrier">${ICON.cal}</button>`;
   return titrePage("evts", "À venir", "", "", btnCal) +
@@ -926,7 +921,23 @@ function renderEvts() {
     (S.cal ? renderCal() :
       `<div class="ecats" role="tablist">${presents.map(c =>
         `<button role="tab" class="${c === cat ? "on" : ""}" aria-selected="${c === cat}" data-act="ecat" data-v="${c}">${c}</button>`).join("")}</div>` +
-      (film ? renderFilms() : renderCat(cat)));
+      (film ? renderFilms() : cat === "Résumé" ? renderResume() : renderCat(cat)));
+}
+
+// Résumé : page d'ouverture du téléphone. 7 jours, expos et pièces qui finissent sous 30 jours, films en salle
+const bientotFini = () => { const t = today(); return evSorted().filter(e => !e.st.arch && evGenre(e) === "periode" && catEvt(e) !== "Concerts" && (!e.debut || e.debut <= t) && days(t, e.fin) <= 30); };
+function bandeJours() {
+  const t = today(), p = ponctuelsCal();
+  return `<div class="bande">${[...Array(7)].map((_, i) => {
+    const iso = addDays(t, i), l = p.filter(x => x.j.includes(iso)).map(x => x.e);
+    const cls = l.some(e => !actif(e) || reserve(e)) ? "cr" : l.length ? "cp" : "";
+    return `<button class="${i ? "" : "auj"} ${cls}" data-act="res-jour" data-v="${iso}" aria-label="${esc([jourSemaine(iso) + " " + +iso.slice(8)].concat(l.map(e => e.titre)).join(", "))}">${jourSemaine(iso)}<b>${+iso.slice(8)}</b></button>`;
+  }).join("")}</div>`;
+}
+function renderResume() {
+  const fin = bientotFini(), salle = mesFilms().filter(f => f.ou === "salle");
+  setTimeout(chercherSorties, 0);
+  return bandeJours() + `<h4 class="avh">Bientôt fini</h4>` + (fin.length ? listeEvts(fin) : `<p class="resrien">Rien ne se termine dans les 30 jours.</p>`) + encartSalle("Films en salle", salle);
 }
 
 // Onglets Expos, Théâtre, Concerts, Autres
@@ -993,6 +1004,8 @@ const affiche = (m, cls) => `<span class="affi ${cls || ""}" data-t="Ciné">${IC
 const quandFilm = s => !s ? "date inconnue" : JOUR_ISO.test(s) ? fmt(s) : s.length === 7 ? moisLong(s).toLowerCase() : s;
 
 const ligneFilm = f => `<div class="avi film" data-act="film-pop" data-id="${esc(f.m.id)}">${affiche(f.m)}<div class="avt"><b>${esc(f.m.titre)}</b>${f.m.createur ? `<small>${esc(f.m.createur)}</small>` : ""}</div>${f.ou === "tard" ? `<time>${esc(f.sortie)}</time>` : f.ou === "salle" ? "<time>en salle</time>" : JOUR_ISO.test(f.sortie) ? `<time>${jourMois(f.sortie)}</time>` : ""}</div>`;
+const encartSalle = (titre, l) => l.length ? `<section class="salle">${titre ? `<h4>${titre}</h4>` : ""}<div class="salleg">${l.map(f =>
+  `<button data-act="film-pop" data-id="${esc(f.m.id)}">${affiche(f.m, "gr")}<b>${esc(f.m.titre)}</b><span class="prog ${f.reste <= 7 ? "fin" : ""}"><i style="width:${f.pct}%"></i></span></button>`).join("")}</div></section>` : "";
 function renderFilms() {
   const films = mesFilms(), salle = films.filter(f => f.ou === "salle");
   const groupes = [];
@@ -1007,8 +1020,7 @@ function renderFilms() {
   const places = evts.filter(e => !e.st.arch && reserve(e)); // places déjà réservées avant la v1.9.0 : gardées telles quelles
   setTimeout(chercherSorties, 0);
   return (places.length ? listeEvts(places) : "") +
-    (salle.length ? `<section class="salle"><h4>Au cinéma actuellement</h4><div class="salleg">${salle.map(f =>
-      `<button data-act="film-pop" data-id="${esc(f.m.id)}">${affiche(f.m, "gr")}<b>${esc(f.m.titre)}</b><span class="prog ${f.reste <= 7 ? "fin" : ""}"><i style="width:${f.pct}%"></i></span></button>`).join("")}</div></section>` : "") +
+    encartSalle("Au cinéma actuellement", salle) +
     groupes.map(g => `<h4 class="avh">${esc(g.nom)}</h4><div class="avl">${g.l.map(ligneFilm).join("")}</div>`).join("") +
     (films.length || places.length ? "" : `<div class="empty">${S.mediasLus || MODE_DEMO ? "Aucun film à venir." : "Chargement…"}</div>`) +
     (S.ecat === "Tout" ? "" : blocPasses(evts.filter(e => e.st.arch).reverse()));
@@ -1093,7 +1105,7 @@ async function chercherSorties() {
       const ops = [["set", "films", id, { ...i, titre, sortie: i.manuel ? i.sortie : r.sortie || i.sortie || "", cherche: t, cree: i.cree || Date.now() }]];
       if (i.qf && Object.keys(champs).length) ops.push(["maj", "medias", id, champs]); // fiches créées dans Médiathèque : on n'y touche pas
       lot(ops).catch(e => console.error(e));
-      if (S.tab === "evts" && ["Films", "Tout"].includes(S.ecat) && (pc() || !S.cal)) rerendre();
+      if (S.tab === "accueil" || S.tab === "evts" && ["Films", "Tout", "Résumé"].includes(S.ecat) && (pc() || !S.cal)) rerendre();
     }
   } catch (e) { console.warn("Recherche des sorties arrêtée", e); }
   rechercheFilms = false;
@@ -1241,16 +1253,19 @@ function rangeeSemaine(ws, ponctuels, periodes, t, mois, large) {
   return `<div class="week ${large ? "large" : ""}" style="grid-template-rows:${large ? 46 : 31}px ${n ? `repeat(${n}, 16px)` : ""} ${lignes.length ? `repeat(${lignes.length}, 5px)` : ""} ${caches ? "14px" : "4px"}">${cases}${noms.join("")}${traits}${plus}</div>`;
 }
 
+// Concerts et sorties d'un seul jour. Les concerts faits restent entourés dans les jours passés
+const duJour = e => catEvt(e) === "Concerts" || evGenre(e) === "jour";
+const ponctuelsCal = () => S.evts.filter(e => catEvt(e) !== "Films" && duJour(e) && (actif(e) || e.statut === "Fait")).map(e => ({ e, j: joursEvt(e) })).filter(x => x.j.length)
+  .sort((a, b) => reserve(b.e) - reserve(a.e) || a.j[0].localeCompare(b.j[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr"));
+function allerJour(iso) { S.calDay = iso; S.calMonth = iso.slice(0, 7); S.calWeek = lundi(iso); S.cal = true; }
+
 function renderCal() {
   const t = today();
   if (!S.calDay) S.calDay = t;
   if (!S.calMonth) S.calMonth = S.calDay.slice(0, 7);
   if (!S.calWeek) S.calWeek = lundi(S.calDay);
   const evs = S.evts.filter(e => catEvt(e) !== "Films"); // pas de films dans le calendrier
-  const duJour = e => catEvt(e) === "Concerts" || evGenre(e) === "jour";
-  // les concerts faits restent entourés dans les jours passés
-  const ponctuels = evs.filter(e => duJour(e) && (actif(e) || e.statut === "Fait")).map(e => ({ e, j: joursEvt(e) })).filter(x => x.j.length)
-    .sort((a, b) => reserve(b.e) - reserve(a.e) || a.j[0].localeCompare(b.j[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr"));
+  const ponctuels = ponctuelsCal();
   // ce qui finit le plus tôt en haut
   const periodes = evs.filter(e => !duJour(e) && actif(e)).map(e => ({ e, r: evRange(e) })).filter(x => x.r)
     .sort((a, b) => a.r[1].localeCompare(b.r[1]) || a.r[0].localeCompare(b.r[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr"));
@@ -1482,15 +1497,16 @@ const parNom = (a, b) => epingle(b) - epingle(a) || String(a.nom).localeCompare(
 const adrVisibles = () => S.adresses.filter(a => ici(a) && (!horsListe(a) || pcToutes()) && S.afil.every(k => aEtat(a, k)) && (!pc() || adrCherchee(a)) &&
   (S.aview !== "Carte" && !pc() || ((S.af.cat === "Toutes" || a.cat === S.af.cat) && prixOk(a.prix, S.af.prix))));
 
-const VUES_ADR = [["Liste", "list"], ["Carte", "map"], ["Radar", "radar"], ["Tableau", "tableau"]];
+const VUES_ADR = [["Liste", "list"], ["Carte", "map"], ["Tableau", "tableau"]];
 function renderAdresses() {
   if (pc()) return S.aview === "Radar" ? pcRadar() : pcAdresses();
   const v = S.aview;
+  if (v === "Radar") return titrePage("adresses", "Radar", "", "new-radar", btnLieu()) + renderRadar();
   const cats = ["Toutes"].concat(adrCats().filter(c => S.adresses.some(a => a.cat === c)));
-  return titrePage("adresses", "Adresses", "", v === "Radar" ? "new-radar" : "new-adr", btnLieu()) +
+  return titrePage("adresses", "Adresses", "", "new-adr", btnLieu()) +
     `<div class="modebar"><div class="seg plein">${VUES_ADR.map(([n, i]) => `<button class="${v === n ? "on" : ""}" data-act="aview" data-v="${n}" aria-pressed="${v === n}">${ICON[i]}${n}</button>`).join("")}</div></div>` +
     (v === "Liste" || v === "Carte" ? `<div class="afil">${ETATS.slice(0, 3).map(([k, n, i]) => `<button data-e="${k}" class="${S.afil.includes(k) ? "on" : ""}" data-act="afil" data-v="${k}" aria-pressed="${S.afil.includes(k)}">${ICON[i]}${n}</button>`).join("")}</div>` : "") +
-    (v === "Radar" ? renderRadar() : v === "Tableau" ? renderTableau() : v === "Liste" ? renderAdrListe() :
+    (v === "Tableau" ? renderTableau() : v === "Liste" ? renderAdrListe() :
       blocFiltres("adresses", (cats.length > 2 ? [["Type", "cat", cats, S.af, adrEmo, 4]] : []).concat([["Prix", "prix", PRIX_CHOIX, S.af, null, 5]])) + renderCarte(adrVisibles()));
 }
 
@@ -1965,6 +1981,15 @@ async function saveNotesNow() {
   } catch (e) { notesSale = true; }
 }
 
+// Radar : page à part, mais mêmes fiches qu'Adresses -> S.tab « adresses » + S.aview « Radar ». pageVue() = onglet affiché.
+const pageVue = () => S.tab === "adresses" && S.aview === "Radar" ? "radar" : S.tab;
+function allerPage(p) {
+  if (p === "radar") { if (S.aview !== "Radar") S.aviewAvant = S.aview; S.tab = "adresses"; S.aview = "Radar"; return; }
+  S.tab = p;
+  if (p === "adresses" && S.aview === "Radar") S.aview = S.aviewAvant || "Liste";
+}
+const nbDus = () => S.suivis.filter(o => resteSuivi(o) <= 0).length; // sujets de Suivi à vérifier
+
 // anim = true : les cartes apparaissent en cascade (changement d'onglet, nouveau tirage…).
 // Hauteur de l'en-tête de l'appli (collé en haut) : les en-têtes du tableau se collent juste dessous
 function hauteurEntete() {
@@ -1974,10 +1999,9 @@ function hauteurEntete() {
 function render(anim) {
   document.body.classList.toggle("pret", !!S.pret); // la barre d'onglets du bas n'apparaît qu'une fois connecté
   if (!S.pret) { if (!uid && auth) renderConnexion(); return; }
-  // ancien onglet Radar (avant v1.5.0) : c'est maintenant la 3e vue d'Adresses
-  if (S.tab === "radar") { S.tab = "adresses"; S.aview = "Radar"; }
-  if (!pc() && S.tab === "accueil") S.tab = "idees";
-  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
+  if (!pc() && S.tab === "accueil") S.tab = "evts"; // l'Accueil du PC = le Résumé du téléphone
+  document.querySelectorAll("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === pageVue()));
+  const past = $("#pastille"); if (past) { past.textContent = nbDus(); past.hidden = !nbDus(); }
   const main = $("#main"), defil = [...main.querySelectorAll(".kc")].map(x => x.scrollTop);
   main.classList.remove("anim");
   const carte = pc() && LMAP && carteVue() ? LMAP.getContainer() : null;
@@ -2690,8 +2714,8 @@ function openSettings() {
         { nom: "Google Alertes", interrupteur: true, lire: alertesOn, changer: v => { S.reglages.alertes = v ? "oui" : "non"; sauverReglages(); render(); } }
       ] },
       { titre: "Au démarrage", lignes: [
-        vueDepart("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]]),
-        vueDepart("À venir", "vueEvts", [["Liste", "Liste"], ["Calendrier", "Calendrier"]])
+        vueDepart("À venir", "vueEvts", [["Liste", "Résumé"], ["Calendrier", "Calendrier"]]),
+        vueDepart("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]])
       ] }
     ] : [],
     affichage: [navigator.vibrate ? { nom: "Vibration", interrupteur: true, lire: vibreOn, changer: v => {
@@ -2983,23 +3007,22 @@ const pcLire = (k, choix) => { const v = qfLire("qf-pc-" + k, choix[0]); return 
 const pcGarder = (k, v) => { try { localStorage.setItem("qf-pc-" + k, v); } catch (e) { /* stockage bloqué */ } };
 const PC_VUES = { evt: ["cal", "grand", "col"], adr: ["Carte", "Carnet", "Tableau"] };
 const pcVue = k => pcLire(k, PC_VUES[k]);
-const pcPage = () => S.tab === "adresses" && S.aview === "Radar" ? "radar" : S.tab;
 const pcCats = () => CATS.filter(c => c !== "Autres" || S.evts.some(e => catEvt(e) === c));
 const TYPE_PT = { Expos: "Expo", Théâtre: "Théâtre", Concerts: "Concert", Films: "Ciné", Autres: "Autre" };
 const pcNb = c => c === "Films" ? mesFilms().length : S.evts.filter(e => catEvt(e) === c && !evState(e).arch).length;
 const depotEvt = c => TYPE_ONGLET[c] ? `data-depot="ecat:${c}"` : ""; // un film vit dans Médiathèque : pas de passage par glisser
 
 function pcBarre() {
-  const p = pcPage(), b1 = (t, ic, nom, on, plus, attr) => `<button class="b1 ${on ? "on" : ""}" data-act="pc-aller" data-page="${t}" title="${nom}" ${attr || ""}>${ic}<span>${nom}</span>${plus || ""}</button>`;
-  const du = S.suivis.filter(o => resteSuivi(o) <= 0).length;
+  const p = pageVue(), b1 = (t, ic, nom, on, plus, attr) => `<button class="b1 ${on ? "on" : ""}" data-act="pc-aller" data-page="${t}" title="${nom}" ${attr || ""}>${ic}<span>${nom}</span>${plus || ""}</button>`;
+  const du = nbDus();
   return `<div class="bnom"><span>Quoi faire ?</span><button class="pmini" data-act="pc-barre" title="Réduire ou agrandir la barre" aria-label="Réduire ou agrandir la barre">${ICON.list}</button></div>
     <button class="btn primary bplus" data-act="pc-ajout" title="Ajouter">${ICON.plus}<span>Ajouter</span></button>` +
-    b1("accueil", ICON.maison, "Accueil", p === "accueil") + b1("idees", ICON.dice, "Idées", p === "idees") +
+    b1("accueil", ICON.maison, "Accueil", p === "accueil") +
     b1("evts", ICON.cal, "À venir", p === "evts" && S.ecat === "Tout", "", 'data-ou="Tout"') +
     pcCats().map(c => `<button class="b2 ${p === "evts" && S.ecat === c ? "on" : ""}" data-act="pc-aller" data-page="evts" data-ou="${c}" ${depotEvt(c)}><i class="pt" data-t="${TYPE_PT[c]}"></i><span>${c}</span><small>${pcNb(c) || ""}</small></button>`).join("") +
     b1("adresses", ICON.map, "Adresses", p === "adresses" && S.af.cat === "Toutes", "", 'data-ou="Toutes"') +
     adrCats().map(c => [c, S.adresses.filter(a => a.cat === c && ici(a)).length]).filter(x => x[1] || S.af.cat === x[0]).map(([c, n]) => `<button class="b2 ${p === "adresses" && S.af.cat === c ? "on" : ""}" data-act="pc-aller" data-page="adresses" data-ou="${esc(c)}" data-depot="cat:${esc(c)}"><i class="pt" ${coulCat(c)}></i><span>${esc(c)}</span><small>${n}</small></button>`).join("") +
-    b1("radar", ICON.radar, "Radar", p === "radar", du ? `<small class="bdu" title="À vérifier">${du}</small>` : "", 'data-depot="etat:radar"') +
+    b1("radar", ICON.radar, "Radar", p === "radar", du ? `<small class="bdu" title="À vérifier">${du}</small>` : "", 'data-depot="etat:radar"') + b1("idees", ICON.dice, "Idées", p === "idees") +
     `<span class="pousse"></span><button class="b1" data-act="settings" title="Réglages">${ICON.gear}<span>Réglages</span></button>`;
 }
 // Après chaque rendu et chaque changement du panneau
@@ -3034,12 +3057,13 @@ function tirerIdee() {
   if (e.length) pcIdee = auHasard(auHasard(e).items).id;
 }
 function pcAccueil() {
-  const t = today(), ev = evSorted().filter(e => !e.st.arch);
-  const fin = ev.filter(e => evGenre(e) === "periode" && catEvt(e) !== "Concerts" && (!e.debut || e.debut <= t) && days(t, e.fin) <= 30), conc = ev.filter(e => catEvt(e) === "Concerts").slice(0, 6);
+  const fin = bientotFini(), conc = evSorted().filter(e => !e.st.arch && catEvt(e) === "Concerts").slice(0, 6), salle = mesFilms().filter(f => f.ou === "salle");
+  setTimeout(chercherSorties, 0);
   if (!S.idees.some(i => i.id === pcIdee)) { pcIdee = ""; tirerIdee(); }
   const i = S.idees.find(x => x.id === pcIdee), rien = x => `<p class="pcrien">${x}</p>`;
   return pcTete("Accueil", "") + `<div class="pcacc"><div>
       <section>${pcTitre("Bientôt fini", 'data-page="evts" data-ou="Tout"', "Tout voir")}${fin.length ? listeEvts(fin) : rien("Rien ne se termine ce mois-ci.")}</section>
+      ${salle.length ? `<section>${pcTitre("Films en salle", 'data-page="evts" data-ou="Films"', "Tout voir")}${encartSalle("", salle)}</section>` : ""}
       <section>${pcTitre("Prochains concerts", 'data-page="evts" data-ou="Concerts"', "Tout voir")}${conc.length ? listeEvts(conc) : rien("Aucun concert prévu.")}</section></div>
     <div><section>${pcTitre("Une idée", 'data-page="idees"', "Tout voir")}${i ? `<div class="pcidee" data-act="idee-pop" data-id="${esc(i.id)}"><div class="emo" data-c="${esc(i.cat)}">${catEmo(i.cat)}</div>${catIllu(i.cat)}<span><b>${esc(i.nom)}</b><small>${esc([i.cat, i.lieu, i.budget].filter(Boolean).join(" · "))}</small></span><button class="btn sm" data-act="pc-autre">${ICON.dice}Autre</button></div>` : rien("Pas encore d’idées.")}</section>
       <section class="carnet">${pcTitre("Suivi", 'data-page="radar"', "Radar")}${pcSuivis() || rien("Rien à suivre.")}</section></div></div>`;
@@ -3100,8 +3124,8 @@ const GENRES = [["evt", "Événement"], ["film", "Film"], ["adr", "Adresse"], ["
 const genresPC = () => `<div class="puces pcgenres">${GENRES.map(([k, n]) => `<button class="${form.kind === k ? "on" : ""}" data-act="pc-genre" data-v="${k}" aria-pressed="${form.kind === k}">${n}</button>`).join("")}</div>`;
 // Valeurs de départ selon la page affichée
 const pcBase = k => k === "evt" ? { statut: "À voir", type: S.tab === "evts" && TYPE_ONGLET[S.ecat] || "" } : k === "idee" ? { avec: S.f.avec === "Tous" ? "" : S.f.avec } :
-  k === "adr" ? { ...(pcPage() === "radar" ? { radar: "oui" } : { tester: "oui" }), cat: S.tab === "adresses" && pcPage() !== "radar" && S.af.cat !== "Toutes" ? S.af.cat : "" } : {};
-const pcGenre = () => ({ adresses: "adr", radar: "adr", idees: "idee" })[pcPage()] || (S.tab === "evts" && S.ecat === "Films" ? "film" : "evt");
+  k === "adr" ? { ...(pageVue() === "radar" ? { radar: "oui" } : { tester: "oui" }), cat: S.tab === "adresses" && pageVue() !== "radar" && S.af.cat !== "Toutes" ? S.af.cat : "" } : {};
+const pcGenre = () => ({ adresses: "adr", radar: "adr", idees: "idee" })[pageVue()] || (S.tab === "evts" && S.ecat === "Films" ? "film" : "evt");
 function changerGenre(k) {
   if (k === form.kind) return;
   const o = readForm(), K = KINDS[k], lien = (o.lien || o.site || "").trim(), b = { ...pcBase(k), [K.req]: o.titre || o.nom || "" };
@@ -3255,8 +3279,8 @@ function clicPC(act, el, id) {
     case "pc-aller":
       if (!S.pret) return;
       saveNotesNow(); closeForm(); choisis.clear();
-      S.tab = el.dataset.page === "radar" ? "adresses" : el.dataset.page;
-      if (S.tab === "adresses") { S.aview = el.dataset.page === "radar" ? "Radar" : "Liste"; if (el.dataset.ou) S.af.cat = el.dataset.ou; }
+      allerPage(el.dataset.page);
+      if (S.tab === "adresses" && el.dataset.ou) S.af.cat = el.dataset.ou;
       if (S.tab === "evts" && el.dataset.ou) { S.ecat = el.dataset.ou; S.archive = false; }
       render(true); window.scrollTo(0, 0); break;
     case "pc-barre": pcGarder("barre", pcLire("barre", ["", "replie"]) ? "" : "replie"); majPC(); if (LMAP) LMAP.invalidateSize(); break;
@@ -3305,7 +3329,10 @@ document.addEventListener("click", async e => {
   // petit toc sur tout ce qui se touche (boutons, pastilles, cartes, onglets)
   if (e.target.closest("button, a, [data-act], [data-tab], label")) vibre("toc");
   const tab = e.target.closest("[data-tab]");
-  if (tab) { if (!S.pret) return; saveNotesNow(); S.tab = tab.dataset.tab; render(true); window.scrollTo(0, 0); return; }
+  if (tab) { if (!S.pret) return; saveNotesNow();
+    // onglet déjà ouvert : À venir revient au Résumé
+    if (tab.dataset.tab === "evts" && S.tab === "evts") { S.ecat = "Résumé"; S.cal = false; }
+    allerPage(tab.dataset.tab); render(true); window.scrollTo(0, 0); return; }
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
@@ -3379,6 +3406,7 @@ document.addEventListener("click", async e => {
     case "vuecat":
       try { localStorage.setItem(cleVue(el.dataset.v), vueCat(el.dataset.v) === "cartes" ? "lignes" : "cartes"); } catch (err) { /* stockage bloqué */ }
       render(true); break;
+    case "res-jour": allerJour(el.dataset.v); render(true); window.scrollTo(0, 0); break;
     case "cal-open": S.cal = !S.cal; render(true); break;
     case "idee-pop": ouvrirPopup("idee", id); break;
     case "adr-pop": ouvrirPopup("adr", id); break;
@@ -3428,7 +3456,7 @@ document.addEventListener("click", async e => {
     case "archive": S.archive = !S.archive; render(); break;
 
     case "settings": openSettings(); break;
-    case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); window.scrollTo(0, 0); break;
+    case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "evts"; render(true); window.scrollTo(0, 0); break;
     case "new-src": openForm("adr", { radar: "oui" }); break;
     case "open-cat": openCat(el.dataset.v); break;
     case "opened": el.style.opacity = ".45"; break;
@@ -3510,7 +3538,7 @@ window.addEventListener("popstate", () => {
   else if (document.querySelector(".ni-ecran")) NotesIdees.fermer();
   else if (document.querySelector(".rc-ecran")) document.querySelector(".rc-retour-b").click();
   else if ($("#modal").innerHTML.trim()) fermerForm(); // formulaire modifié : demande d'abord
-  else if (S.tab === "notes") { saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); }
+  else if (S.tab === "notes") { saveNotesNow(); S.tab = S.tabAvant || "evts"; render(true); }
   synchroHisto(); // encore une couche (ou la question « Abandonner ? ») : on remet l'étape
 });
 const surveilleCouches = new MutationObserver(synchroHisto);

@@ -1,5 +1,9 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.2 — 2026-12-23
+- Interrupteur Radar corrigé : il glisse sur place, et la fiche ne remonte plus en haut quand on le touche.
+- Radar se change aussi dans « Modifier ».
+
 ## v1.10.1 — 2026-12-23
 - Radar plus compact : deux colonnes, sections à ouvrir ou réduire (réduites au départ, retenu sur chaque appareil). Radar n’est plus une icône dans les listes.
 - Fiche d’une adresse redessinée en ticket, avec un interrupteur Radar.

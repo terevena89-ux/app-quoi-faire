@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.10.1";
+const VERSION = "v1.10.2";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -2036,7 +2036,10 @@ function basculerEtat(k) {
   const a = S.adresses.find(x => x.id === popup.id);
   if (k === "fait") return ouvrirFait(a.id, null);
   majAdr(a, { [k]: oui(a[k]) ? "" : "oui" });
-  render(); vibre("ok"); afficherPopup();
+  // sur place : redessiner la fiche ferait sauter l'interrupteur et remonter le défilement
+  const b = $(`#modal [data-act="etat"][data-e="${k}"]`), on = oui(a[k]);
+  if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+  render(); vibre("ok");
 }
 
 // « Fait » : une visite de plus (i = null), ou une visite de l'historique à corriger
@@ -2206,15 +2209,15 @@ function setChamp(k, v) {
   if (p) { const t = textePil(f[2], v); p.firstElementChild.textContent = t || "Choisir"; p.classList.toggle("vide", !t); }
 }
 const ligneLien = l => `<div class="lk" data-al="${l.al ? 1 : ""}"><input type="text" class="lk_n" maxlength="40" placeholder="Nom" aria-label="Nom du lien" value="${esc(l.n)}"><input type="text" class="lk_q" maxlength="500" placeholder="Mots ou https://…" aria-label="Recherche ou adresse" value="${esc(l.q)}"><button class="pmini rouge" data-act="lk-moins" aria-label="Enlever">${ICON.x}</button></div>`;
-const boutonsEtats = (o, act) => `<div class="tp">${ETATS.slice(0, 3).map(([k]) => `<button type="button" data-act="${act}" data-e="${k}" class="${aEtat(o, k) ? "on" : ""}" aria-pressed="${aEtat(o, k)}">${icEtat(o, k)}${nomEtat(o, k)}</button>`).join("")}</div>
-  <button type="button" class="rl ${oui(o.radar) ? "on" : ""}" data-act="${act}" data-e="radar" aria-pressed="${oui(o.radar)}">${ICON.radar}<span>Radar</span><i class="rlsw"></i></button>`;
+const btnRadar = (o, act) => `<button type="button" class="rl ${oui(o.radar) ? "on" : ""}" data-act="${act}" data-e="radar" aria-pressed="${oui(o.radar)}">${ICON.radar}<span>Radar</span><i class="rlsw"></i></button>`;
+const boutonsEtats = (o, act) => `<div class="tp">${ETATS.slice(0, 3).map(([k]) => `<button type="button" data-act="${act}" data-e="${k}" class="${aEtat(o, k) ? "on" : ""}" aria-pressed="${aEtat(o, k)}">${icEtat(o, k)}${nomEtat(o, k)}</button>`).join("")}</div>` + btnRadar(o, act);
 
 function fieldHtml([k, label, type, src], v) {
   const id = "f_" + k;
   let input;
   if (PILS.includes(type)) { const t = textePil(type, v); input = `<input type="hidden" id="${id}" value="${esc(v)}"><button type="button" class="pil ${t ? "" : "vide"}" data-act="pil" data-k="${k}" aria-label="${esc(label)}"><span>${esc(t || "Choisir")}</span>${ICON.bas}</button>`; }
   else if (type === "textarea") input = `<textarea id="${id}" rows="2">${esc(v)}</textarea>`;
-  else if (type === "etats") return form.base.id ? "" : boutonsEtats(form.base, "form-etat"); // fiche existante : statuts changés depuis la fiche
+  else if (type === "etats") return form.base.id ? btnRadar(form.base, "form-etat") : boutonsEtats(form.base, "form-etat"); // fiche existante : les autres statuts se changent depuis la fiche
   else if (type === "liens") input = `<div id="${id}">${(v ? liensDe({ liens: v }) : [{ n: "", q: "" }]).map(ligneLien).join("")}</div><button type="button" class="btn rvide" data-act="lk-plus">${ICON.plus} Ajouter un lien</button>`;
   else if (type === "maps") input = `<div class="avecb"><input type="url" id="${id}" value="${esc(v)}" placeholder="Coller un lien…"><button type="button" class="btn" id="ago" data-act="lire-maps">Lire</button></div>`;
   else input = `<input type="${type}" id="${id}" value="${esc(v)}">`;
@@ -2272,7 +2275,7 @@ function ouvrirPil(btn) {
 function readForm() {
   const o = Object.assign({}, form.base);
   form.fields.forEach(([k, , type]) => {
-    if (type === "etats") { if (!form.base.id) o[k] = [...document.querySelectorAll('[data-act="form-etat"].on')].map(b => b.dataset.e).join(", "); }
+    if (type === "etats") o[k] = (form.base.id ? list(form.base.etats).filter(e => e !== "radar") : []).concat([...document.querySelectorAll('[data-act="form-etat"].on')].map(b => b.dataset.e)).join(", ");
     else if (type === "liens") o[k] = texteLiens([...document.querySelectorAll("#modal .lk")].map(l => ({ n: l.querySelector(".lk_n").value.trim(), q: l.querySelector(".lk_q").value.trim(), al: !!l.dataset.al })));
     else o[k] = $("#f_" + k).value.trim();
   });
@@ -2389,7 +2392,12 @@ function afficherPopup() {
     ${popup.menu ? `<div class="pdd"><button data-act="pop-edit">${ICON.edit}Modifier</button><button class="sup" data-act="pop-del">${ICON.trash}Supprimer</button></div>` : ""}</span>`;
   // Déjà affiché (on vient d'épingler, de cocher, d'ouvrir le menu…) : on redessine sans rejouer l'ouverture
   const deja = dejaOuvert();
-  if (popup.kind === "adr") { $("#modal").innerHTML = ticket(o, menu, deja); return; }
+  if (popup.kind === "adr") {
+    const y = deja ? [".tk2", ".tkn"].map(s => $("#modal " + s)?.scrollTop || 0) : [0, 0];
+    $("#modal").innerHTML = ticket(o, menu, deja);
+    [".tk2", ".tkn"].forEach((s, i) => { const z = $("#modal " + s); if (z && y[i]) z.scrollTop = y[i]; });
+    return;
+  }
   popup.vu = true;
   $("#modal").innerHTML = `<div class="overlay centre${deja}" data-act="close-bg"><div class="pop ${libre ? "fx" : ""}" role="dialog" aria-label="${esc(titre)}">
     <div class="ptop">${vignette}
@@ -2436,7 +2444,7 @@ async function saveForm(btn) {
     // adresse modifiée : on recalcule la position et la ville (sauf si le lien Maps vient de les donner)
     if (form.lu && form.lu.adresse === o.adresse) Object.assign(o, { ville: form.lu.ville, lat: form.lu.lat, lng: form.lu.lng });
     else if (o.adresse !== String(form.base.adresse || "")) { o.lat = ""; o.lng = ""; o.ville = ""; }
-    if (!o.id) ["tester", "adore", "radar"].forEach(k => { o[k] = list(o.etats).includes(k) ? "oui" : ""; });
+    (o.id ? ["radar"] : ["tester", "adore", "radar"]).forEach(k => { o[k] = list(o.etats).includes(k) ? "oui" : ""; });
   }
   if (form.kind === "suivi" && !o.liens) o.liens = texteLiens([{ n: o.nom, q: o.nom }]); // sans lien : on cherche le sujet lui-même
   btn.disabled = true;

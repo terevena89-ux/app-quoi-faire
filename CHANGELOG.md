@@ -1,5 +1,8 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.12.1 — 2026-12-23
+- Corrigé : au premier lancement hors ligne, les notes, améliorations et réglages (catégories, lieux…) modifiés pouvaient remplacer les vrais au retour du réseau. L’appli attend maintenant de les avoir reçus.
+
 ## v1.12.0 — 2026-12-23
 - Téléphone : quatre onglets en bas, À venir, Adresses, Radar et Idées. L’appli s’ouvre sur À venir.
 - À venir commence par un Résumé : les 7 prochains jours (vert = réservé, pointillé = pas encore ; toucher un jour ouvre le calendrier), ce qui finit dans les 30 jours, et les films en salle. Retoucher l’onglet À venir y ramène.

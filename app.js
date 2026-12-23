@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.12.0";
+const VERSION = "v1.12.1";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -324,6 +324,7 @@ const API = {
   deleteAdresse: id => effacer("adresses", id),
   saveNotes: txt => {
     if (MODE_DEMO) { sauverDemo(); return true; }
+    if (!peutEcrire()) return false;
     setDoc(refDonnees(), { notes: String(txt || "").slice(0, 500000) }, { merge: true }).catch(erreurEcriture);
     return true;
   },
@@ -341,15 +342,25 @@ async function placerAdresse(a) {
     if (carteVue()) render();
   } catch (e) { /* hors ligne ou pas branché : reste sans position */ }
 }
+// Document « donnees » reçu ? 1er lancement hors ligne : notes et réglages vides en mémoire, les enregistrer
+// remplacerait les vrais au retour du réseau
+let donneesRecues = false;
+function peutEcrire() {
+  if (MODE_DEMO || donneesRecues) return true;
+  toast(navigator.onLine ? "Chargement : réessaie dans un instant" : "Hors ligne : attends le réseau pour modifier");
+  return false;
+}
 // Paramètres › Améliorations : bloc-notes de mes idées d'amélioration de l'appli (module notes-idees.js).
 // Champ séparé de « notes » (l'onglet Notes en vrac) ; synchronisé, dans le même document.
 function sauverAmeliorations(texte) {
+  if (!peutEcrire()) return;
   S.ameliorations = texte;
   if (MODE_DEMO) return sauverDemo();
   setDoc(refDonnees(), { ameliorations: texte }, { merge: true }).catch(erreurEcriture);
 }
 function sauverReglages() {
   if (MODE_DEMO) return sauverDemo();
+  if (!peutEcrire()) return;
   setDoc(refDonnees(), { reglages: S.reglages }, { merge: true }).catch(erreurEcriture);
 }
 
@@ -436,6 +447,7 @@ function ecouter() {
   arrets.push(onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
     majSynchro("donnees", snap.metadata);
     serveur.donnees = !snap.metadata.fromCache;
+    if (snap.exists() || serveur.donnees) donneesRecues = true;
     const n = snap.exists() ? String(snap.data().notes || "") : "";
     S.ameliorations = snap.exists() ? String(snap.data().ameliorations || "") : "";
     window.NotesIdees?.maj(S.ameliorations); // un autre appareil a pu les changer
@@ -2665,7 +2677,7 @@ ReglagesCommuns.init({
     plus: () => [{ titre: "Style", lignes: [{ element: blocStyle() }] }]
   },
   nomNotes: "Améliorations",
-  notes: () => NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations, "Améliorations"),
+  notes: () => { if (peutEcrire()) NotesIdees.ouvrir(S.ameliorations, sauverAmeliorations, "Améliorations"); },
   excel: { exporter, importer: () => $("#file").click() },
   compte: { info: () => MODE_DEMO ? "Mode démo : sur cet appareil seulement" : `Connecté : ${S.compte}`, synchro: MODE_DEMO ? null : blocSync,
     deconnecter: MODE_DEMO ? null : () => { if (!confirm("Se déconnecter ? Tes données restent dans ton compte.")) return; closeForm(); S.pret = false; seDeconnecter(); } },
@@ -2705,12 +2717,12 @@ function openSettings() {
   imp.id = "imp";
   ReglagesCommuns.dessiner($("#reglages-communs"), {
     avant: uid ? [
-      { titre: "Carnet", lignes: [{ nom: "Notes", ouvrir: () => { closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); } }] },
+      { titre: "Carnet", lignes: [{ nom: "Notes", ouvrir: () => { if (!peutEcrire()) return; closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); } }] },
       { titre: "Adresses", lignes: [
-        { nom: "Catégories et styles", ouvrir: ecranCats },
-        { nom: "Lieux", valeur: principal(), ouvrir: ecranLieux },
+        { nom: "Catégories et styles", ouvrir: () => { if (peutEcrire()) ecranCats(); } },
+        { nom: "Lieux", valeur: principal(), ouvrir: () => { if (peutEcrire()) ecranLieux(); } },
         { nom: "Fenêtre IA", choix: [["phrase", "Phrase"], ["boutons", "Boutons"]], lire: iaStyle, changer: v => { try { localStorage.setItem("qf-ia", v); } catch (e) { /* stockage bloqué */ } } },
-        { nom: "Textes pour l’IA", ouvrir: ecranModeles },
+        { nom: "Textes pour l’IA", ouvrir: () => { if (peutEcrire()) ecranModeles(); } },
         { nom: "Google Alertes", interrupteur: true, lire: alertesOn, changer: v => { S.reglages.alertes = v ? "oui" : "non"; sauverReglages(); render(); } }
       ] },
       { titre: "Au démarrage", lignes: [
@@ -2989,7 +3001,7 @@ async function importFile(file) {
 // « Import terminé » seulement quand le serveur a tout reçu. Hors ligne, l'envoi attend le
 // réseau : au bout de 8 s on le dit, plutôt que de faire croire que c'est fini.
 async function confirmImport(btn) {
-  if (!importEnAttente) return;
+  if (!importEnAttente || !peutEcrire()) return;
   btn.disabled = true; btn.textContent = "Import…";
   const r = importer(importEnAttente, false);
   importEnAttente = null;

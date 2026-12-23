@@ -1298,5 +1298,17 @@ input[type=url],input[type=text],input[type=search],input[type=date],input[type=
 .cl .apx{font-size:11px;white-space:nowrap}
 .cl .etats{justify-content:flex-end;gap:4px}.cl .etats svg{width:13px;height:13px}
 .carnet .alg.cl{padding:0}
-.tcartes.carnet .tcarte{border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
-.tcartes.carnet .tband{height:28px;padding:0;background:var(--bg);color:var(--ink);border-bottom:2px solid var(--p);filter:none}
+.carnet .tcarte.tcarte{border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
+.carnet .tcarte .tband{height:28px;padding:0;background:var(--bg);color:var(--ink);border-bottom:2px solid var(--p);filter:none}
+/* Radar : même carnet, deux colonnes */
+.radar.carnet{gap:8px}
+.carnet .rsec:has([aria-expanded=true]){margin-bottom:6px}
+.radar .btn.ria{margin:0 0 4px;height:34px;min-height:0;font-size:13px}
+.carnet .rfl{width:30px}
+.rsec .alg{min-height:28px;height:28px;padding:0;font-size:12.5px}.rsec .alg b{font-weight:500}
+.carnet .rgr{gap:0 16px;background:none}
+.carnet .rgr .rs{height:28px;padding:0;background:none;border-top:0;border-bottom:1px solid var(--line)}
+.carnet .rgr .rs:last-child:nth-child(odd){grid-column:auto}
+.carnet .rgr .rs b{font-size:12.5px;font-weight:500}
+.carnet .rgr .rs a{width:30px;height:28px}.carnet .rgr .rs a svg{width:13px;height:13px}
+.carnet .rdu{color:var(--e-adore)}

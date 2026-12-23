@@ -1,5 +1,8 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.5 — 2026-12-23
+- Radar façon carnet, comme la liste. « Demander à une IA » passe en haut.
+
 ## v1.10.4 — 2026-12-23
 - Liste des adresses façon carnet : texte plus petit, lignes plus serrées, nom, style et prix alignés en colonnes, un trait de couleur par catégorie.
 

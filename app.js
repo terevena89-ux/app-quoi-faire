@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.10.4";
+const VERSION = "v1.10.5";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -1712,14 +1712,14 @@ function basculerRadar(c) {
 const sectionRadar = (cle, titre, n, corps, plus, attr) => { const o = radarOuvert().includes(cle); return `<div class="tcarte rsec" ${attr}><div class="tband"><button data-act="radar-sec" data-v="${esc(cle)}" aria-expanded="${o}">${titre}<span class="nb">${n}</span></button>${plus(o)}<button class="rfl" data-act="radar-sec" data-v="${esc(cle)}" aria-label="${o ? "Réduire" : "Ouvrir"}" tabindex="-1">${ICON.bas}</button></div>${o ? corps : ""}</div>`; };
 function renderRadar() {
   const s = S.suivis.slice().sort((a, b) => resteSuivi(a) - resteSuivi(b)), g = parCat(S.adresses.filter(a => oui(a.radar) && ici(a))), du = s.filter(o => resteSuivi(o) <= 0).length;
-  return `<div class="radar">` + (s.length ? sectionRadar("*", ICON.loupe + "Suivi", s.length, s.map(o => { const n = liensDe(o).length; return `<div class="alg" data-act="suivi-pop" data-id="${esc(o.id)}"><b>${esc(o.nom)}</b><span class="rnb">${n > 1 ? n + " liens" : ""}</span><span class="rq ${resteSuivi(o) <= 0 ? "du" : ""}">${quandSuivi(o)}</span>${alertesOn() && s.some(x => liensDe(x).some(y => y.al)) ? `<i class="ral">${liensDe(o).some(l => l.al) ? ICON.cloche : ""}</i>` : ""}</div>`; }).join(""),
-      () => du ? `<span class="rdu">${du} à vérifier</span>` : "", 'style="--p:#d3d4da"')
+  return `<div class="radar carnet">` + (sitesRadar().length || s.length ? `<button class="btn rvide ria" data-act="prompt">${ICON.spark} Demander à une IA</button>` : "") +
+    (s.length ? sectionRadar("*", ICON.loupe + "Suivi", s.length, s.map(o => { const n = liensDe(o).length; return `<div class="alg" data-act="suivi-pop" data-id="${esc(o.id)}"><b>${esc(o.nom)}</b><span class="rnb">${n > 1 ? n + " liens" : ""}</span><span class="rq ${resteSuivi(o) <= 0 ? "du" : ""}">${quandSuivi(o)}</span>${alertesOn() && s.some(x => liensDe(x).some(y => y.al)) ? `<i class="ral">${liensDe(o).some(l => l.al) ? ICON.cloche : ""}</i>` : ""}</div>`; }).join(""),
+      () => du ? `<span class="rdu">${du} à vérifier</span>` : "", 'style="--p:#8d8f98"')
       : `<button class="btn rvide" data-act="new-suivi">${ICON.plus} Suivre un artiste, un marathon…</button>`) +
     (g.length ? g.map(([c, l]) => sectionRadar(c, `<span class="emoji garde">${esc(adrEmo(c))} </span>${esc(c || "Sans catégorie")}`, l.length,
       `<div class="rgr">${l.map(a => { const u = siteDe(a); return `<div class="rs" data-act="adr-pop" data-id="${esc(a.id)}"><b>${esc(a.nom)}</b>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(a.nom)}">${ICON.ouvrir}</a>` : ""}</div>`; }).join("")}</div>`,
       o => o && l.filter(siteDe).length > 1 ? `<button class="tout-ouvrir" data-act="open-cat" data-v="${esc(c)}">Tout ouvrir</button>` : "", coulCat(c))).join("")
-    : `<button class="btn rvide" data-act="new-src">${ICON.plus} Ajouter un site</button>`) +
-    (sitesRadar().length || s.length ? `<button class="btn rvide ria" data-act="prompt">${ICON.spark} Demander à une IA</button>` : "") + "</div>";
+    : `<button class="btn rvide" data-act="new-src">${ICON.plus} Ajouter un site</button>`) + "</div>";
 }
 
 // Ouvre plusieurs pages d'un coup. Si le navigateur bloque l'ouverture groupée,

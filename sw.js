@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "quoi-faire-v1.10.4";
+const CACHE = "quoi-faire-v1.10.5";
 // Bibliothèques à version fixe : cache à part, gardé d'une version à l'autre
 // (sinon une mise à jour suivie d'une ouverture hors ligne bloquait l'appli).
 const LIBS = "quoi-faire-libs";

@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.10.0";
+const VERSION = "v1.10.1";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -788,6 +788,19 @@ const ICON = {
   loupe: svg('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>'),
   cloche: svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
   disquette: svg('<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>'),
+  // choix de la fenêtre IA
+  note: svg('<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
+  masque: svg('<path d="M5 4h14v8a7 7 0 0 1-14 0z"/><path d="M9 9h.01M15 9h.01M9 13a4 4 0 0 0 6 0"/>'),
+  cadre: svg('<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M4 16l5-5 4 4 2-2 5 4"/>'),
+  film: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 12h16"/>'),
+  tente: svg('<path d="M4 20L12 5l8 15zM12 5V2M9 20l3-6 3 6"/>'),
+  couvert: svg('<path d="M7 3v7M4 3v4a3 3 0 0 0 6 0V3M7 10v11M17 3c-3 2-3 8 0 9v9"/>'),
+  sport: svg('<circle cx="14" cy="4.5" r="1.8"/><path d="M6 10l4-3 4 2-3 5 4 3-1 5M11 14l-3 4H4M14 9l2 3h4"/>'),
+  lune: svg('<path d="M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z"/>'),
+  soleil: svg('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>'),
+  solo: svg('<circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'),
+  amis: svg('<circle cx="8.5" cy="9" r="3"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M3 19a5.5 5.5 0 0 1 11 0M15 14a5 5 0 0 1 6 5"/>'),
+  euro: svg('<path d="M18 6a7 7 0 1 0 0 12M4 10.5h9M4 13.5h9"/>'),
   // indicateur de synchro
   nuage_ok: svg(NUAGE + '<path d="M9.5 13.5l2 2 3.5-3.5"/>'),
   nuage_attente: svg(NUAGE + '<path d="M12 15.5v-4M10.3 13l1.7-1.7 1.7 1.7"/>'),
@@ -1410,7 +1423,7 @@ const aEtat = (a, k) => k === "fait" ? !!a.visites : oui(a[k]);
 const nomEtat = (a, k) => k === "tester" && a.visites ? "À re-tester" : ETATS.find(e => e[0] === k)[1];
 const icEtat = (a, k) => ICON[k === "tester" && a.visites ? "retest" : ETATS.find(e => e[0] === k)[2]];
 const etatsDe = a => ETATS.map(e => e[0]).filter(k => aEtat(a, k));
-const icones = a => `<span class="etats">${etatsDe(a).map(k => `<i data-e="${k}" title="${nomEtat(a, k)}">${icEtat(a, k)}</i>`).join("")}</span>`;
+const icones = a => `<span class="etats">${etatsDe(a).filter(k => k !== "radar").map(k => `<i data-e="${k}" title="${nomEtat(a, k)}">${icEtat(a, k)}</i>`).join("")}</span>`;
 // seulement « Radar » : reste dans Radar et Tableau, pas dans Liste ni Carte
 const horsListe = a => oui(a.radar) && !oui(a.tester) && !oui(a.adore) && !a.visites;
 
@@ -1686,16 +1699,24 @@ const quandSuivi = o => { const r = resteSuivi(o); return r <= 0 ? "à vérifier
 const alertesOn = () => S.reglages.alertes !== "non";
 const ouvertsSuivi = {}; // id du sujet -> n° des liens ouverts depuis la dernière vérification (cet appareil, cette session)
 
+// Sections de Radar : réduites au départ, l'appareil retient celles qui sont ouvertes (« * » = Suivi)
+const radarOuvert = () => { try { return JSON.parse(localStorage.getItem("qf-radar")) || []; } catch (e) { return []; } };
+function basculerRadar(c) {
+  const l = radarOuvert();
+  try { localStorage.setItem("qf-radar", JSON.stringify(l.includes(c) ? l.filter(x => x !== c) : l.concat(c))); } catch (e) { return toast("Stockage bloqué sur cet appareil"); }
+  render();
+}
+const sectionRadar = (cle, titre, n, corps, plus, attr) => { const o = radarOuvert().includes(cle); return `<div class="tcarte rsec" ${attr}><div class="tband"><button data-act="radar-sec" data-v="${esc(cle)}" aria-expanded="${o}">${titre}<span class="nb">${n}</span></button>${plus(o)}<button class="rfl" data-act="radar-sec" data-v="${esc(cle)}" aria-label="${o ? "Réduire" : "Ouvrir"}" tabindex="-1">${ICON.bas}</button></div>${o ? corps : ""}</div>`; };
 function renderRadar() {
-  const s = S.suivis.slice().sort((a, b) => resteSuivi(a) - resteSuivi(b)), g = parCat(S.adresses.filter(a => oui(a.radar) && ici(a)));
-  return `<div class="rtitre"><span>Suivi</span></div>` +
-    (s.length ? `<div class="tcarte suivis">${s.map(o => { const n = liensDe(o).length; return `<div class="alg" data-act="suivi-pop" data-id="${esc(o.id)}"><b>${esc(o.nom)}</b><span class="rnb">${n > 1 ? n + " liens" : ""}</span><span class="rq ${resteSuivi(o) <= 0 ? "du" : ""}">${quandSuivi(o)}</span>${alertesOn() ? `<i class="ral">${liensDe(o).some(l => l.al) ? ICON.cloche : ""}</i>` : ""}</div>`; }).join("")}</div>`
+  const s = S.suivis.slice().sort((a, b) => resteSuivi(a) - resteSuivi(b)), g = parCat(S.adresses.filter(a => oui(a.radar) && ici(a))), du = s.filter(o => resteSuivi(o) <= 0).length;
+  return `<div class="radar">` + (s.length ? sectionRadar("*", ICON.loupe + "Suivi", s.length, s.map(o => { const n = liensDe(o).length; return `<div class="alg" data-act="suivi-pop" data-id="${esc(o.id)}"><b>${esc(o.nom)}</b><span class="rnb">${n > 1 ? n + " liens" : ""}</span><span class="rq ${resteSuivi(o) <= 0 ? "du" : ""}">${quandSuivi(o)}</span>${alertesOn() && s.some(x => liensDe(x).some(y => y.al)) ? `<i class="ral">${liensDe(o).some(l => l.al) ? ICON.cloche : ""}</i>` : ""}</div>`; }).join(""),
+      () => du ? `<span class="rdu">${du} à vérifier</span>` : "", 'style="--p:#d3d4da"')
       : `<button class="btn rvide" data-act="new-suivi">${ICON.plus} Suivre un artiste, un marathon…</button>`) +
-    `<div class="rtitre"><span>Sites</span>${sitesRadar().length ? `<button class="btn sm" data-act="prompt">${ICON.spark} Demander à une IA</button>` : ""}</div>` +
-    (g.length ? `<div class="tcartes">${g.map(([c, l]) => adrGroupe(c, l.map(a => { const u = siteDe(a);
-      return `<div class="alg rs" data-act="adr-pop" data-id="${esc(a.id)}"><b>${epingle(a) ? ICON.pin : ""}${esc(a.nom)}</b><span class="ast">${esc(a.style || a.notes || "")}</span>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(a.nom)}">${ICON.ouvrir}</a>` : ""}</div>`; }).join(""), l.length,
-      l.filter(siteDe).length > 1 ? `<button class="tout-ouvrir" data-act="open-cat" data-v="${esc(c)}">Tout ouvrir</button>` : "")).join("")}</div>`
-    : `<button class="btn rvide" data-act="new-src">${ICON.plus} Ajouter un site</button>`);
+    (g.length ? g.map(([c, l]) => sectionRadar(c, `<span class="emoji garde">${esc(adrEmo(c))} </span>${esc(c || "Sans catégorie")}`, l.length,
+      `<div class="rgr">${l.map(a => { const u = siteDe(a); return `<div class="rs" data-act="adr-pop" data-id="${esc(a.id)}"><b>${esc(a.nom)}</b>${u ? `<a href="${esc(u)}" target="_blank" rel="noopener" aria-label="Ouvrir ${esc(a.nom)}">${ICON.ouvrir}</a>` : ""}</div>`; }).join("")}</div>`,
+      o => o && l.filter(siteDe).length > 1 ? `<button class="tout-ouvrir" data-act="open-cat" data-v="${esc(c)}">Tout ouvrir</button>` : "", coulCat(c))).join("")
+    : `<button class="btn rvide" data-act="new-src">${ICON.plus} Ajouter un site</button>`) +
+    (sitesRadar().length || s.length ? `<button class="btn rvide ria" data-act="prompt">${ICON.spark} Demander à une IA</button>` : "") + "</div>";
 }
 
 // Ouvre plusieurs pages d'un coup. Si le navigateur bloque l'ouverture groupée,
@@ -1748,30 +1769,93 @@ function reprendreRadar() {
   sauverReglages(); rerendre();
 }
 
-/* ---------- prompt pour une IA ---------- */
-const QUAND = [["soir", "Ce soir"], ["demain", "Demain"], ["we", "Ce week-end"], ["semaine", "Cette semaine"], ["mois", "Ce mois-ci"], ["3mois", "Les 3 prochains mois"]];
-const QUOI = [["voir", "Ce que je peux voir ou faire"], ["inscr", "Les inscriptions et billetteries ouvertes"], ["deux", "Les deux"]];
+/* ---------- Texte pour une IA : phrase à compléter ou gros boutons, modèles modifiables ---------- */
+// Deux demandes exclusives : « c » = Je cherche (lit les sites Radar), « s » = Suivi (un sujet et ses liens).
+// Choix : [libellé, icône, mot dans la phrase, texte envoyé à l'IA]. Une valeur tapée à la main sert telle quelle partout.
+const IA_QUAND = [["Ce soir", "lune", "ce soir", "soir"], ["Demain", "soleil", "demain", "demain"], ["Ce week-end", "soleil", "ce week-end", "we"], ["Cette semaine", "cal", "cette semaine", "semaine"],
+  ["Ce mois-ci", "cal", "ce mois-ci", "mois"], ["3 mois", "cal", "dans les 3 prochains mois", "3mois"]].map(([n, i, m, k]) => [n, i, m, () => periode(k)]);
+const IA = {
+  quoi: { nom: "Je cherche", multi: true, opts: [["Concert", "note", "un concert", "concerts"], ["Théâtre", "masque", "une pièce", "pièces de théâtre et spectacles"], ["Expo", "cadre", "une expo", "expositions"],
+    ["Film", "film", "un film", "films"], ["Festival", "tente", "un festival", "festivals"], ["Visite", "map", "une visite", "visites"], ["Restau", "couvert", "un restau", "restaurants"], ["Sport", "sport", "du sport", "événements sportifs"],
+    ["Billetterie", "billet", "ce qui ouvre bientôt", "événements dont la billetterie ou les inscriptions sont ouvertes, ouvrent ou ferment bientôt (avec les dates)"]] },
+  quand: { nom: "Quand", opts: IA_QUAND },
+  avec: { nom: "Avec qui", opts: [["Solo", "solo", "en solo", "seul"], ["Couple", "coeur", "en couple", "en couple"], ["Amis", "amis", "entre amis", "entre amis"], ["Peu importe", "check", "avec n’importe qui", ""]] },
+  budget: { nom: "Budget", opts: [["Tout prix", "euro", "tout prix", ""], ["Gratuit", "euro", "gratuit", "uniquement des choses gratuites"], ["< 20 €", "euro", "moins de 20 €", "moins de 20 € par personne"], ["< 50 €", "euro", "moins de 50 €", "moins de 50 € par personne"]] },
+  sujet: { nom: "Sujet", get opts() { return S.suivis.slice().sort((a, b) => resteSuivi(a) - resteSuivi(b)).map(o => [o.nom, "loupe", o.nom, o.nom]); } },
+  info: { nom: "Je veux savoir", multi: true, opts: [["Dates", "cal", "les dates", "les dates"], ["Billets", "billet", "les billets", "les billets (prix, places restantes)"], ["Inscriptions", "edit", "les inscriptions", "les inscriptions (ouverture, clôture)"], ["Nouveautés", "cloche", "les nouveautés", "les nouveautés"]] },
+  quand2: { nom: "Quand", opts: IA_QUAND }
+};
+const ia = { mode: "c", sans: [], plus: "", v: { quoi: ["Concert", "Expo"], quand: ["Ce week-end"], avec: null, budget: ["Tout prix"], sujet: null, info: ["Dates", "Inscriptions"], quand2: ["3 mois"] } };
+const iaOpt = (k, v) => IA[k].opts.find(o => o[0] === v) || [v, "edit", v, v];
+const iaTexte = k => ia.v[k].map(v => { const t = iaOpt(k, v)[3]; return typeof t === "function" ? t() : t; }).filter(Boolean).join(", ");
+const iaStyle = () => qfLire("qf-ia", "phrase");
+const iaSujet = () => S.suivis.find(o => o.nom === ia.v.sujet[0]);
+
+// Modèles : reglages.iaRecherche / iaSuivi ; vide = texte d'origine
+const MODELES = {
+  c: { cle: "iaRecherche", nom: "Je cherche", mots: ["quoi", "quand", "avec", "budget", "lieu", "sites", "precisions"], texte: `Tu m’aides à choisir mes sorties ({lieu}). Ouvre chacune des pages ci-dessous et lis leur programmation à jour.
+
+{sites}
+
+Je cherche : {quoi}.
+Quand : {quand}.
+Avec qui : {avec}.
+Budget : {budget}.
+Précisions : {precisions}
+
+Pour chaque proposition, donne : le nom, le lieu, la date et l’heure, le prix, s’il reste des places, et le lien direct. Classe par date, et mets en premier ce qui est le plus immanquable.
+Si une page est inaccessible ou ne donne pas l’info, dis-le clairement au lieu de deviner.` },
+  s: { cle: "iaSuivi", nom: "Suivi", mots: ["sujet", "info", "quand", "lieu", "liens", "precisions"], texte: `Je suis ce sujet de près : {sujet}. Fais une recherche à jour, en commençant par ces liens et ces recherches :
+
+{liens}
+
+Je veux savoir : {info}.
+Période : {quand}.
+Précisions : {precisions}
+
+Classe par date et donne à chaque fois le lien de la source officielle.
+Si une info n’est pas encore annoncée ou reste introuvable, dis-le clairement au lieu de deviner.` }
+};
+const modele = m => S.reglages[MODELES[m].cle] || MODELES[m].texte;
+// Une courte ligne « Libellé : {mot} » dont le mot est vide disparaît, ainsi que les parenthèses vides
+const remplir = (texte, val) => texte.split("\n").filter(l => { const m = l.match(/^[^{}]{0,40}\{(\w+)\}\s*[.;,]?\s*$/); return !m || !(m[1] in val) || val[m[1]]; })
+  .join("\n").replace(/\{(\w+)\}/g, (t, k) => k in val ? val[k] : t).replace(/ ?\( *\)/g, "").replace(/\n{3,}/g, "\n\n").trim();
 
 function openPrompt() {
-  form = null; ecran = null;
-  const sel = (id, opts, v) => `<select id="${id}">${opts.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
-  $("#modal").innerHTML = `<div class="overlay" data-act="close-bg"><div class="sheet" id="pform">
-    <h2>Demander à une IA</h2>
-    <div class="field"><label>Sites à lui faire lire</label><div class="checks">${srcCats().filter(c => sitesRadar().some(s => s.cat === c)).map(c =>
-      `<label><input type="checkbox" name="pc" value="${esc(c)}" checked> ${esc(c)}</label>`).join("")}</div></div>
-    <div class="grid2">
-      <div class="field"><label for="p_quand">Quand</label>${sel("p_quand", QUAND, "soir")}</div>
-      <div class="field"><label for="p_avec">Avec qui</label>${sel("p_avec", [["", "Peu importe"]].concat(S.L.avec.map(a => [a, a])), S.f.avec)}</div>
-    </div>
-    <div class="grid2">
-      <div class="field"><label for="p_quoi">Je cherche</label>${sel("p_quoi", QUOI, "voir")}</div>
-      <div class="field"><label for="p_budget">Budget</label>${sel("p_budget", [["", "Peu importe"], ["gratuit", "Gratuit seulement"], ["20", "Moins de 20 €"], ["50", "Moins de 50 €"]], "")}</div>
-    </div>
-    <div class="field"><label for="p_plus">Précisions</label><input type="text" id="p_plus" placeholder="ex. plutôt jazz, pas trop tard, près de Bastille…"></div>
-    <div class="field"><label for="p_out">Texte à coller dans l’IA</label><textarea id="p_out" class="pout" readonly></textarea></div>
-    <div class="foot"><button class="btn" data-act="close">Fermer</button>${sitesRadar().length ? `<button class="btn primary" data-act="copy-prompt">Copier le texte</button>` : `<button class="btn primary" disabled>Ajoute d’abord des sites</button>`}</div>
-  </div></div>`;
+  if (!ia.v.avec) ia.v.avec = [IA.avec.opts.some(o => o[0] === S.f.avec) ? S.f.avec : "Peu importe"];
+  if (!ia.v.sujet || !iaSujet()) ia.v.sujet = IA.sujet.opts.slice(0, 1).map(o => o[0]);
+  if (!sitesRadar().length && S.suivis.length) ia.mode = "s";
+  fenetre("Demander à une IA", `<div id="pform"><div id="iac"></div><input type="text" id="p_plus" maxlength="300" placeholder="Autre précision…" aria-label="Précisions" value="${esc(ia.plus)}"><div id="iad"></div>
+    <details class="iadet"><summary>Voir le texte</summary><textarea id="p_out" class="pout" readonly aria-label="Texte pour l’IA"></textarea></details></div>`, { ia: true },
+    `<button class="iacop" data-act="copy-prompt">Copier</button>`);
+  dessinerIA();
+}
+function dessinerIA() {
+  const ph = iaStyle() === "phrase", c = ia.mode === "c";
+  const ic = k => ICON[ia.v[k].length ? iaOpt(k, ia.v[k][0])[1] : "edit"];
+  const mot = k => `<button data-act="ia-bulle" data-k="${k}">${IA[k].multi || k === "budget" ? "" : ic(k)}<span>${esc(ia.v[k].map(v => iaOpt(k, v)[2]).join(", ") || "…")}</span></button>`;
+  const gros = (k, large) => `<button class="${large ? "large" : ""}" data-act="ia-bulle" data-k="${k}"><i>${ic(k)}</i><span><small>${IA[k].nom}</small><b>${esc(ia.v[k].join(", ") || "Choisir")}</b></span></button>`;
+  $("#iac").innerHTML = `<div class="duo">${[["c", "note"], ["s", "loupe"]].map(([m, i]) => `<button data-act="ia-mode" data-v="${m}" class="${ia.mode === m ? "on" : ""}" aria-pressed="${ia.mode === m}">${ICON[i]}${MODELES[m].nom}</button>`).join("")}</div>` +
+    (ph ? `<p class="iaph">${c ? `Je cherche ${mot("quoi")} ${mot("quand")} ${mot("avec")}, budget ${mot("budget")}` : `Trouve ${mot("info")} pour ${mot("sujet")} ${mot("quand2")}`}</p>`
+      : `<div class="iabt">${c ? gros("quoi", 1) + gros("quand") + gros("avec") + gros("budget", 1) : gros("sujet", 1) + gros("info", 1) + gros("quand2", 1)}</div>`);
+  // sites ou liens à lire : cochés par défaut, un toucher les retire ; le nom de la catégorie coche ou retire tout
+  const puce = (cle, nom) => `<button class="${ia.sans.includes(cle) ? "" : "on"}" data-act="ia-site" data-v="${esc(cle)}" aria-pressed="${!ia.sans.includes(cle)}">${esc(nom)}</button>`;
+  const o = iaSujet(), liens = o ? liensDe(o) : [], n = c ? sitesRadar().filter(a => !ia.sans.includes(a.id)).length : liens.filter((_, i) => !ia.sans.includes(o.id + "|" + i)).length;
+  const ouvert = !!$("#iad details")?.open;
+  $("#iad").innerHTML = (c ? sitesRadar().length : liens.length) ? `<details class="iadet" ${ouvert ? "open" : ""}><summary>${c ? "Sites à lire" : "Liens du sujet"} (${n})</summary>${c
+    ? srcCats().map(k => `<button class="iacat" data-act="ia-cat" data-v="${esc(k)}">${esc(k)}</button><div class="puces">${sitesRadar().filter(a => a.cat === k).map(a => puce(a.id, a.nom)).join("")}</div>`).join("")
+    : `<div class="puces">${liens.map((l, i) => puce(o.id + "|" + i, l.n)).join("")}</div>`}</details>` : "";
   majPrompt();
+}
+function bulleIA(btn) {
+  const k = btn.dataset.k, o = IA[k];
+  ouvrirBulle(btn, { grille: true, libre: true, multi: !!o.multi, opts: o.opts.map(x => [x[0], x[0], ICON[x[1]]]), val: o.multi ? ia.v[k] : ia.v[k][0],
+    choisir: v => { ia.v[k] = o.multi ? v : [v]; dessinerIA(); } });
+}
+function basculerSites(cles) {
+  const tous = cles.every(c => !ia.sans.includes(c));
+  ia.sans = tous ? ia.sans.concat(cles) : ia.sans.filter(c => !cles.includes(c));
+  dessinerIA();
 }
 
 function fmtLong(iso) { return new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); }
@@ -1792,32 +1876,42 @@ function periode(k) {
 }
 
 function buildPrompt() {
-  const cats = [...document.querySelectorAll('input[name="pc"]:checked')].map(c => c.value);
-  const v = id => $("#" + id).value;
-  const sites = cats.map(c => `## ${c}\n` + sitesRadar().filter(s => s.cat === c).map(s => `- ${s.nom} : ${siteDe(s)}${s.notes ? " (" + s.notes + ")" : ""}`).join("\n")).join("\n\n");
-  const quoi = v("p_quoi");
-  const avec = { Solo: "seul", Couple: "en couple", Amis: "entre amis" }[v("p_avec")];
-  const budget = { gratuit: "uniquement des choses gratuites", 20: "moins de 20 € par personne", 50: "moins de 50 € par personne" }[v("p_budget")];
-  const lignes = [
-    "Tu m’aides à choisir mes sorties" + (principal() ? " (" + principal() + ")" : "") + ". Ouvre chacune des pages ci-dessous et lis leur programmation à jour (concerts, spectacles, films, expositions, événements…).",
-    "", sites, "",
-    "Ce que je veux savoir, pour " + periode(v("p_quand")) + (avec ? ", " + avec : "") + " :"
-  ];
-  if (quoi !== "inscr") lignes.push("- ce que je peux aller voir ou faire sur cette période ;");
-  if (quoi !== "voir") lignes.push("- les événements dont les inscriptions ou la billetterie sont ouvertes en ce moment, ouvrent bientôt ou ferment bientôt (avec les dates).");
-  if (budget) lignes.push("Budget : " + budget + ".");
-  if (v("p_plus").trim()) lignes.push("Précisions : " + v("p_plus").trim());
-  lignes.push("", "Pour chaque proposition, donne : le nom, le lieu, la date et l’heure, le prix, s’il reste des places, et le lien direct. Classe par date, et mets en premier ce qui est le plus immanquable.",
-    "Si une page est inaccessible ou ne donne pas l’info, dis-le clairement au lieu de deviner.");
-  return lignes.join("\n");
+  const lieu = principal(), precisions = ia.plus.trim();
+  if (ia.mode === "c") {
+    const sites = srcCats().map(c => [c, sitesRadar().filter(a => a.cat === c && !ia.sans.includes(a.id))]).filter(g => g[1].length)
+      .map(([c, l]) => `## ${c}\n` + l.map(a => `- ${a.nom} : ${siteDe(a)}${a.notes ? " (" + a.notes.replace(/\s+/g, " ") + ")" : ""}`).join("\n")).join("\n\n");
+    return remplir(modele("c"), { quoi: iaTexte("quoi"), quand: iaTexte("quand"), avec: iaTexte("avec"), budget: iaTexte("budget"), lieu, precisions, sites: sites || "(pas de site précis : cherche sur le web)" });
+  }
+  const o = iaSujet(), liens = o ? liensDe(o).filter((_, i) => !ia.sans.includes(o.id + "|" + i)).map(l => `- ${l.n} : ${lienSur(l.q) || "chercher « " + l.q + " »"}`).join("\n") : "";
+  return remplir(modele("s"), { sujet: iaTexte("sujet"), info: iaTexte("info"), quand: iaTexte("quand2"), lieu, precisions, liens: liens || "(pas de lien précis : cherche sur le web)" });
 }
-function majPrompt() { const o = $("#p_out"); if (o) o.value = buildPrompt(); }
+function majPrompt() { const o = $("#p_out"); if (o) { ia.plus = $("#p_plus").value; o.value = buildPrompt(); } }
 
 async function copyPrompt() {
   const ta = $("#p_out");
   try { await navigator.clipboard.writeText(ta.value); }
-  catch (e) { ta.removeAttribute("readonly"); ta.select(); document.execCommand("copy"); ta.setAttribute("readonly", ""); }
+  catch (e) { ta.closest("details").open = true; ta.removeAttribute("readonly"); ta.select(); document.execCommand("copy"); ta.setAttribute("readonly", ""); }
   closeForm(); toast("Copié : colle-le dans ton IA");
+}
+
+// Réglages : les deux modèles. Les mots entre accolades s'insèrent là où est le curseur.
+function ecranModeles() {
+  const m = { c: modele("c"), s: modele("s") };
+  fenetre("Textes pour l’IA", '<div id="modc"></div>', { reglage: "modele", m, k: "c", avant: JSON.stringify(m) }, retourReg("cats") + disquette("mod-ok"));
+  dessinerModele();
+}
+function dessinerModele() {
+  const k = ecran.k;
+  $("#modc").innerHTML = `<div class="duo">${["c", "s"].map(x => `<button data-act="mod-k" data-v="${x}" class="${k === x ? "on" : ""}" aria-pressed="${k === x}">${MODELES[x].nom}</button>`).join("")}</div>
+    <textarea id="mod_t" aria-label="Modèle" maxlength="6000">${esc(ecran.m[k])}</textarea>
+    <div class="puces">${MODELES[k].mots.map(w => `<button data-act="mod-mot" data-v="{${w}}">{${w}}</button>`).join("")}</div>
+    <button class="link" data-act="mod-origine">Revenir au texte d’origine</button>`;
+}
+const lireModele = () => { ecran.m[ecran.k] = $("#mod_t").value; return ecran.m; };
+function enregistrerModeles() {
+  const m = lireModele();
+  Object.keys(MODELES).forEach(k => { const t = m[k].trim(); S.reglages[MODELES[k].cle] = t === MODELES[k].texte ? "" : t; });
+  sauverReglages(); vibre("ok"); openSettings(); toast("Enregistré");
 }
 
 /* ---------- bloc-notes ---------- */
@@ -1846,8 +1940,8 @@ async function saveNotesNow() {
 // anim = true : les cartes apparaissent en cascade (changement d'onglet, nouveau tirage…).
 // Hauteur de l'en-tête de l'appli (collé en haut) : les en-têtes du tableau se collent juste dessous
 function hauteurEntete() {
-  const h = document.querySelector("header");
-  if (h) document.documentElement.style.setProperty("--hdr", h.offsetHeight + "px");
+  const n = document.querySelector(".botnav"); // sur PC les onglets sont en haut : les bandeaux se collent dessous
+  document.documentElement.style.setProperty("--hdr", (n && matchMedia("(min-width:1000px)").matches ? n.offsetHeight : 0) + "px");
 }
 window.addEventListener("resize", hauteurEntete);
 
@@ -1894,16 +1988,17 @@ function fermerBulle() { if (bulle) { bulle.el.remove(); bulle = null; } }
 function ouvrirBulle(btn, o) {
   fermerBulle();
   const el = document.createElement("div");
-  el.className = "bul"; el.setAttribute("role", "listbox");
+  el.className = "bul" + (o.grille ? " grille" : ""); el.setAttribute("role", "listbox");
   const saisie = o.libre || o.opts.length > 10;
-  el.innerHTML = (saisie ? `<input type="text" class="bulq" maxlength="60" placeholder="${o.libre ? "Chercher ou ajouter…" : "Chercher…"}" enterkeyhint="done">` : "") + '<div class="bull"></div>';
+  el.innerHTML = o.grille ? `<div class="bull"></div><div class="bulib"><input type="text" class="bulq" maxlength="80" placeholder="Écrire autre chose…" enterkeyhint="done"><button data-bok aria-label="Ajouter">${ICON.check}</button></div>` : (saisie ? `<input type="text" class="bulq" maxlength="60" placeholder="${o.libre ? "Chercher ou ajouter…" : "Chercher…"}" enterkeyhint="done">` : "") + '<div class="bull"></div>';
   document.body.appendChild(el);
   bulle = { el, btn, o };
   const dessiner = () => {
     const tape = (el.querySelector(".bulq")?.value || "").trim(), q = nomCle(tape), val = [].concat(o.val || []);
-    const l = o.opts.filter(x => !q || nomCle(x[1]).includes(q));
+    // en grille : pas de tri par la saisie, et ce qui a été tapé devient un choix de plus
+    const l = o.grille ? o.opts.concat(val.filter(v => !o.opts.some(x => x[0] === v)).map(v => [v, v, ICON.edit])) : o.opts.filter(x => !q || nomCle(x[1]).includes(q));
     el.querySelector(".bull").innerHTML = l.map(([v, n, i]) => `<button role="option" data-bv="${esc(v)}" class="${val.includes(v) || (!val.length && v === "") ? "on" : ""}" aria-selected="${val.includes(v)}">${i || ""}<span>${esc(n)}</span></button>`).join("") +
-      (o.libre && tape && !o.opts.some(x => nomCle(x[1]) === q) ? `<button data-bv="${esc(tape)}">${ICON.plus}<span>Ajouter « ${esc(tape)} »</span></button>` : "") || '<p class="meta">Aucun résultat</p>';
+      (!o.grille && o.libre && tape && !o.opts.some(x => nomCle(x[1]) === q) ? `<button data-bv="${esc(tape)}">${ICON.plus}<span>Ajouter « ${esc(tape)} »</span></button>` : "") || (o.grille ? "" : '<p class="meta">Aucun résultat</p>');
   };
   const choisir = v => {
     vibre("toc");
@@ -1911,9 +2006,10 @@ function ouvrirBulle(btn, o) {
     o.val = o.val.includes(v) ? o.val.filter(x => x !== v) : o.val.concat(v);
     o.choisir(o.val); dessiner();
   };
-  el.addEventListener("click", e => { e.stopPropagation(); const b = e.target.closest("[data-bv]"); if (b) choisir(b.dataset.bv); });
+  const taper = () => { const i = el.querySelector(".bulq"), v = i.value.trim().replace(/\s+/g, " "); i.value = ""; if (v && ![].concat(o.val || []).includes(v)) choisir(v); };
+  el.addEventListener("click", e => { e.stopPropagation(); if (e.target.closest("[data-bok]")) return taper(); const b = e.target.closest("[data-bv]"); if (b) choisir(b.dataset.bv); });
   el.addEventListener("input", dessiner);
-  el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.querySelector("[data-bv]")?.click(); } });
+  el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); if (o.grille) taper(); else el.querySelector("[data-bv]")?.click(); } });
   // clavier ouvert : la bulle monte en haut de la partie visible
   el.addEventListener("focusin", () => { el.style.top = (window.visualViewport?.offsetTop || 0) + 8 + "px"; });
   dessiner();
@@ -2110,7 +2206,8 @@ function setChamp(k, v) {
   if (p) { const t = textePil(f[2], v); p.firstElementChild.textContent = t || "Choisir"; p.classList.toggle("vide", !t); }
 }
 const ligneLien = l => `<div class="lk" data-al="${l.al ? 1 : ""}"><input type="text" class="lk_n" maxlength="40" placeholder="Nom" aria-label="Nom du lien" value="${esc(l.n)}"><input type="text" class="lk_q" maxlength="500" placeholder="Mots ou https://…" aria-label="Recherche ou adresse" value="${esc(l.q)}"><button class="pmini rouge" data-act="lk-moins" aria-label="Enlever">${ICON.x}</button></div>`;
-const boutonsEtats = (o, act) => `<div class="q4">${ETATS.map(([k]) => `<button type="button" data-act="${act}" data-e="${k}" class="${aEtat(o, k) ? "on" : ""}" aria-pressed="${aEtat(o, k)}">${icEtat(o, k)}${nomEtat(o, k)}</button>`).join("")}</div>`;
+const boutonsEtats = (o, act) => `<div class="tp">${ETATS.slice(0, 3).map(([k]) => `<button type="button" data-act="${act}" data-e="${k}" class="${aEtat(o, k) ? "on" : ""}" aria-pressed="${aEtat(o, k)}">${icEtat(o, k)}${nomEtat(o, k)}</button>`).join("")}</div>
+  <button type="button" class="rl ${oui(o.radar) ? "on" : ""}" data-act="${act}" data-e="radar" aria-pressed="${oui(o.radar)}">${ICON.radar}<span>Radar</span><i class="rlsw"></i></button>`;
 
 function fieldHtml([k, label, type, src], v) {
   const id = "f_" + k;
@@ -2205,7 +2302,7 @@ function formModifie() {
 function fermerForm() {
   // écrans de Réglages et pop-up « Fait » : on remonte d'un cran au lieu de tout fermer
   const e = ecran, retour = !e ? closeForm : e.fait ? () => ouvrirPopup("adr", e.fait.id) : e.reglage === "cat" ? ecranCats : e.reglage ? openSettings : closeForm;
-  if (!(e?.fait ? faitModifie() : e?.reglage === "cat" ? catModifiee() : formModifie())) return retour();
+  if (!(e?.fait ? faitModifie() : e?.reglage === "cat" ? catModifiee() : e?.reglage === "modele" ? JSON.stringify(lireModele()) !== e.avant : formModifie())) return retour();
   // Même question à 3 boutons dans toutes les applis (module commun garde-fiche.js)
   GardeFiche.demander().then(r => {
     if (r === "enregistrer") $('#modal .pmini.vert')?.click();
@@ -2220,14 +2317,17 @@ function ouvrirPopup(kind, id) { ecran = null; popup = { kind, id, menu: false }
 const btnPop = (act, ic, label, cls) => `<button class="pb ${cls || ""}" data-act="${act}"><i>${ic}</i>${label}</button>`;
 const lienPop = (url, ic, label, cls) => `<a class="pb ${cls || ""}" href="${esc(lienSur(url))}" target="_blank" rel="noopener"><i>${ic}</i>${label}</a>`;
 
-// Fiche d'une adresse : statuts en un toucher, liens, historique des visites
-function popAdr(o) {
-  const infos = [o.adresse || o.ville, o.prix].filter(Boolean).join(" · "), surPlace = o.adresse || o.ville || aPos(o) || estLienMaps(o.lien || ""), u = siteDe(o), l = visites(o);
-  return { kicker: esc([o.cat, o.style, lieux().includes(lieuDe(o)) ? lieuDe(o) : ""].filter(Boolean).join(" · ")),
-    coin: `<button class="pmini ${epingle(o) ? "on" : ""}" data-act="pop-pin" aria-label="Épingler" aria-pressed="${epingle(o)}">${ICON.pin}</button>`,
-    corps: boutonsEtats(o, "etat") + (infos ? `<div class="pinfo">${esc(infos)}</div>` : "") + (o.notes ? `<div class="pnotes">${esc(o.notes)}</div>` : "") +
-      `<div class="pliens">${surPlace || !u ? `<a class="btn" href="${esc(mapsUrl(o))}" target="_blank" rel="noopener">${ICON.map}Maps</a><a class="btn" href="${esc(itineraire(o))}" target="_blank" rel="noopener">${ICON.iti}Itinéraire</a>` : ""}${u ? `<a class="btn" href="${esc(u)}" target="_blank" rel="noopener">${ICON.ouvrir}Site</a>` : ""}</div>` +
-      (l.length ? `<div class="phist">${l.map((v, i) => `<button data-act="visite" data-v="${i}"><time>${v.d ? esc(fmt(v.d)) : "sans date"}</time><span>${esc(v.c)}</span></button>`).join("")}</div>` : "") };
+// Fiche d'une adresse, en ticket. Le menu reste hors des deux parties : leur découpe (mask) le couperait.
+function ticket(o, menu, deja) {
+  const lieu = o.adresse || o.ville, surPlace = lieu || aPos(o) || estLienMaps(o.lien || ""), u = siteDe(o), l = visites(o);
+  const lien = (url, ic, nom) => `<a href="${esc(url)}" target="_blank" rel="noopener">${ic}${nom}</a>`;
+  return `<div class="overlay centre${deja}" data-act="close-bg"><div class="pop fx tick" role="dialog" aria-label="${esc(o.nom)}">
+    <div class="pcoin"><button class="pmini ${epingle(o) ? "on" : ""}" data-act="pop-pin" aria-label="Épingler" aria-pressed="${epingle(o)}">${ICON.pin}</button>${menu}<button class="pmini" data-act="close" aria-label="Fermer">${ICON.x}</button></div>
+    <div class="tk1"><div class="tkc"><span class="emoji garde">${esc(adrEmo(o.cat))} </span>${esc([o.cat, o.style].filter(Boolean).join(" · "))}</div><h3>${esc(o.nom || "(sans nom)")}</h3>
+      ${lieu || o.prix ? `<p>${esc([lieu, o.prix].filter(Boolean).join(" · "))}</p>` : ""}${o.notes ? `<p class="tkn">${esc(o.notes)}</p>` : ""}</div>
+    <div class="tk2">${boutonsEtats(o, "etat")}
+      ${l.length ? `<div class="phist">${l.map((v, i) => `<button data-act="visite" data-v="${i}"><time>${v.d ? esc(fmt(v.d)) : "sans date"}</time><span>${esc(v.c)}</span></button>`).join("")}</div>` : ""}
+      <div class="tkl">${surPlace || !u ? lien(mapsUrl(o), ICON.map, "Maps") + lien(itineraire(o), ICON.iti, "Itinéraire") : ""}${u ? lien(u, ICON.ouvrir, "Site") : ""}</div></div></div></div>`;
 }
 function popSuivi(o) {
   const l = liensDe(o), vus = ouvertsSuivi[o.id] || [];
@@ -2282,13 +2382,14 @@ function afficherPopup() {
     btns.push(btnPop("pop-pin", ICON.pin, epingle(o) ? "Épinglée" : "Épingler", epingle(o) ? "on" : ""));
     btns.push(btnPop("pop-faitidee", ICON.check, o.derniere === today() ? "Fait aujourd’hui ✓" : "Fait aujourd’hui", o.derniere === today() ? "r on" : ""));
   }
-  const libre = popup.kind === "adr" ? popAdr(o) : popup.kind === "suivi" ? popSuivi(o) : null; // fiches sans gros boutons ronds
+  const libre = popup.kind === "suivi" ? popSuivi(o) : null; // fiches sans gros boutons ronds
   if (libre) { vignette = ""; kicker = libre.kicker; }
   const titre = o.titre || o.nom || "(sans titre)";
   const menu = `<span class="pmenu"><button class="pmini ${popup.menu ? "on" : ""}" data-act="pop-menu" aria-label="Plus d’actions" aria-expanded="${popup.menu}">${ICON.dots}</button>
     ${popup.menu ? `<div class="pdd"><button data-act="pop-edit">${ICON.edit}Modifier</button><button class="sup" data-act="pop-del">${ICON.trash}Supprimer</button></div>` : ""}</span>`;
   // Déjà affiché (on vient d'épingler, de cocher, d'ouvrir le menu…) : on redessine sans rejouer l'ouverture
   const deja = dejaOuvert();
+  if (popup.kind === "adr") { $("#modal").innerHTML = ticket(o, menu, deja); return; }
   popup.vu = true;
   $("#modal").innerHTML = `<div class="overlay centre${deja}" data-act="close-bg"><div class="pop ${libre ? "fx" : ""}" role="dialog" aria-label="${esc(titre)}">
     <div class="ptop">${vignette}
@@ -2482,7 +2583,7 @@ ReglagesCommuns.init({
   excel: { exporter, importer: () => $("#file").click() },
   compte: { info: () => MODE_DEMO ? "Mode démo : sur cet appareil seulement" : `Connecté : ${S.compte}`, synchro: MODE_DEMO ? null : blocSync,
     deconnecter: MODE_DEMO ? null : () => { if (!confirm("Se déconnecter ? Tes données restent dans ton compte.")) return; closeForm(); S.pret = false; seDeconnecter(); } },
-  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre", "qf-vue-expos", "qf-vue-theatre", "qf-lieu"] },
+  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre", "qf-vue-expos", "qf-vue-theatre", "qf-lieu", "qf-ia", "qf-radar"] },
   // La touche retour est gérée ici par synchroHisto (elle voit aussi .rc-ecran)
   garde: { ouvrir: () => null, fermer: () => {} },
   apres: () => majSynchro()
@@ -2522,6 +2623,8 @@ function openSettings() {
       { titre: "Adresses", lignes: [
         { nom: "Catégories et styles", ouvrir: ecranCats },
         { nom: "Lieux", valeur: principal(), ouvrir: ecranLieux },
+        { nom: "Fenêtre IA", choix: [["phrase", "Phrase"], ["boutons", "Boutons"]], lire: iaStyle, changer: v => { try { localStorage.setItem("qf-ia", v); } catch (e) { /* stockage bloqué */ } } },
+        { nom: "Textes pour l’IA", ouvrir: ecranModeles },
         { nom: "Google Alertes", interrupteur: true, lire: alertesOn, changer: v => { S.reglages.alertes = v ? "oui" : "non"; sauverReglages(); render(); } }
       ] },
       { titre: "Au démarrage", lignes: [
@@ -2954,6 +3057,15 @@ document.addEventListener("click", async e => {
     case "open-cat": openCat(el.dataset.v); break;
     case "opened": el.style.opacity = ".45"; break;
     case "prompt": openPrompt(); break;
+    case "radar-sec": basculerRadar(el.dataset.v); break;
+    case "ia-mode": ia.mode = el.dataset.v; dessinerIA(); break;
+    case "ia-bulle": bulleIA(el); break;
+    case "ia-site": basculerSites([el.dataset.v]); break;
+    case "ia-cat": basculerSites(sitesRadar().filter(a => a.cat === el.dataset.v).map(a => a.id)); break;
+    case "mod-k": lireModele(); ecran.k = el.dataset.v; dessinerModele(); break;
+    case "mod-origine": ecran.m[ecran.k] = MODELES[ecran.k].texte; dessinerModele(); break;
+    case "mod-mot": { const t = $("#mod_t"); t.setRangeText(el.dataset.v, t.selectionStart, t.selectionEnd, "end"); t.focus(); break; }
+    case "mod-ok": enregistrerModeles(); break;
     case "copy-prompt": copyPrompt(); break;
     case "imp-ok": confirmImport(el); break;
     case "cal-today": S.calDay = today(); setCalMode(S.calMode); render(); break;

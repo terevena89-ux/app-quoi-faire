@@ -1,5 +1,11 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.10.1 — 2026-12-23
+- Radar plus compact : deux colonnes, sections à ouvrir ou réduire (réduites au départ, retenu sur chaque appareil). Radar n’est plus une icône dans les listes.
+- Fiche d’une adresse redessinée en ticket, avec un interrupteur Radar.
+- Demander à une IA : phrase à compléter ou gros boutons (au choix dans Réglages), « Je cherche » ou « Suivi », et possibilité d’écrire soi-même partout. Les textes envoyés à l’IA se modifient dans Réglages.
+- Corrigé : bandeau de catégorie mal placé en défilant, et bas de page caché par les onglets.
+
 ## v1.10.0 — 2026-12-23
 - Adresses devient un répertoire général. Quatre statuts qui se cumulent : À tester, Adoré, Fait, Radar. Une adresse déjà faite et à tester devient « À re-tester ».
 - Quatre vues : Liste, Carte, Radar, Tableau. Toucher le nom d’une catégorie montre toutes ses fiches. Les épinglées sont simplement en haut de leur catégorie.

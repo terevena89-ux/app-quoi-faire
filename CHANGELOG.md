@@ -1,5 +1,14 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.9.0 — 2026-12-23
+- À venir est rangé par onglets : Expos, Théâtre (l’ancien « Spectacle »), Concerts, Films, et Autres s’il y a quelque chose dedans. Lignes compactes.
+- Barre de temps : sans date de début, elle part du jour où l’événement a été ajouté.
+- Films : une seule liste avec Médiathèque. Encart « Au cinéma actuellement » (6 semaines, bouton « Plus en salle »), puis les sorties mois par mois. Date de sortie et affiche cherchées toutes seules, date modifiable. Un film vu se note dans Médiathèque. Les films « À voir » déjà notés ici y passent automatiquement, sans doublon.
+- Concerts et festivals : dates précises, réservés en vert, les autres en discret. Le lendemain, un concert réservé passe dans les faits, un concert pas réservé est supprimé (les anciens passés ne bougent pas).
+- Concert : date d’ouverture de la billetterie. Festival : cocher les jours où j’y vais.
+- Calendrier : bouton en haut à droite. Expos et théâtre en traits fins, jours de concert entourés (plein = réservé, pointillé = pas encore). Plus de films dedans.
+- La vue Cartes disparaît. Excel : nouvel onglet Films, colonnes Billetterie et Jours choisis.
+
 ## v1.8.2 — 2026-12-19
 - « Paramètres » devient « Réglages », dans l’ordre commun à toutes mes applis : Carnet, Au démarrage, puis Affichage › Données › Compte › À propos.
 - Thème : Auto / Clair / Sombre, et le style (Suisse, Journal) juste en dessous.

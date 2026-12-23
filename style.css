@@ -70,7 +70,7 @@ main{padding-top:12px;padding-bottom:90px}
 [data-t="Expo"]{--c:#f7a8c6;--ci:#4a1530}
 [data-t="Ciné"],[data-t="Atelier"]{--c:#ffd75e;--ci:#3d3000}
 [data-t="Concert / Festival"],[data-t="Concert"],[data-t="Festival"]{--c:#27305e;--ci:#fff}
-[data-t="Spectacle"]{--c:#ec5b4f;--ci:#fff}
+[data-t="Théâtre"]{--c:#ec5b4f;--ci:#fff}
 [data-t="Visite"]{--c:#8fd1a8;--ci:#123d24}
 /* cartes d'événements sombres, titre sur l'image */
 .evc{padding:0;overflow:hidden;background:var(--panel);color:var(--on-panel);border-color:var(--panel)}
@@ -592,7 +592,7 @@ a.item{color:inherit;text-decoration:none}
 .tg[data-t="Expo"]{background:#fbd3e2;color:#7a1f45}
 .tg[data-t="Ciné"],.tg[data-t="Atelier"]{background:#fff0b8;color:#5a4500}
 .tg[data-t="Concert / Festival"],.tg[data-t="Concert"],.tg[data-t="Festival"]{background:#d9ddf6;color:#27305e}
-.tg[data-t="Spectacle"]{background:#fcd5d1;color:#8a2a22}
+.tg[data-t="Théâtre"]{background:#fcd5d1;color:#8a2a22}
 .tg[data-t="Visite"]{background:#d4f0de;color:#1f5c36}
 .tg.t-urgent{background:#ffe0d3;color:#a8380f}
 .tg.t-soon{background:#dcebf0;color:#2b5866}
@@ -660,7 +660,7 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suisse"] .bar[data-t="Expo"]{background:#fbd3e2;color:#7a1f45}
 [data-theme^="suisse"] .bar[data-t="Ciné"],[data-theme^="suisse"] .bar[data-t="Atelier"]{background:#fff0b8;color:#5a4500}
 [data-theme^="suisse"] .bar[data-t="Concert / Festival"]{background:#d9ddf6;color:#27305e}
-[data-theme^="suisse"] .bar[data-t="Spectacle"]{background:#fcd5d1;color:#8a2a22}
+[data-theme^="suisse"] .bar[data-t="Théâtre"]{background:#fcd5d1;color:#8a2a22}
 [data-theme^="suisse"] .bar[data-t="Visite"]{background:#d4f0de;color:#1f5c36}
 [data-theme^="suisse"] .bar.resa{outline:1.5px solid var(--ok);outline-offset:1px}
 .plusN{grid-column:7;justify-self:end;align-self:center;font-size:10.5px;font-weight:600;color:var(--muted);padding-right:4px}
@@ -677,7 +677,7 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suisse"] .legend .sw[data-t="Expo"]{background:#fbd3e2}
 [data-theme^="suisse"] .legend .sw[data-t="Ciné"],[data-theme^="suisse"] .legend .sw[data-t="Atelier"]{background:#fff0b8}
 [data-theme^="suisse"] .legend .sw[data-t="Concert / Festival"]{background:#d9ddf6}
-[data-theme^="suisse"] .legend .sw[data-t="Spectacle"]{background:#fcd5d1}
+[data-theme^="suisse"] .legend .sw[data-t="Théâtre"]{background:#fcd5d1}
 [data-theme^="suisse"] .legend .sw[data-t="Visite"]{background:#d4f0de}
 
 /* =========================================================
@@ -788,7 +788,7 @@ a.item{color:inherit;text-decoration:none}
 [data-theme^="suissejournal"] [data-t="Expo"]{--tint:#d6c5f3}
 [data-theme^="suissejournal"] [data-t="Ciné"],[data-theme^="suissejournal"] [data-t="Atelier"]{--tint:#ffec3a}
 [data-theme^="suissejournal"] [data-t="Concert / Festival"],[data-theme^="suissejournal"] [data-t="Concert"],[data-theme^="suissejournal"] [data-t="Festival"]{--tint:#a9c7ff}
-[data-theme^="suissejournal"] [data-t="Spectacle"]{--tint:#ff8a7e}
+[data-theme^="suissejournal"] [data-t="Théâtre"]{--tint:#ff8a7e}
 [data-theme^="suissejournal"] [data-t="Visite"]{--tint:#8ff7b4}
 [data-theme^="suissejournal"] .tg[data-t],[data-theme^="suissejournal"] .bar[data-t]{background:var(--tint,#ececec);color:#14161f}
 /* couleurs vives des types d'adresses et d'idées (bandeaux du tableau, pastilles) */
@@ -887,7 +887,7 @@ body.pret .botnav.tabs{display:flex}
 [data-theme^="suissejournal"] [data-t="Expo"]{--tint:#ffb3dc}
 [data-theme^="suissejournal"] [data-t="Ciné"],[data-theme^="suissejournal"] [data-t="Atelier"]{--tint:#ffe14f}
 [data-theme^="suissejournal"] [data-t="Concert / Festival"],[data-theme^="suissejournal"] [data-t="Concert"],[data-theme^="suissejournal"] [data-t="Festival"]{--tint:#8fc7ef}
-[data-theme^="suissejournal"] [data-t="Spectacle"]{--tint:#ff9e8a}
+[data-theme^="suissejournal"] [data-t="Théâtre"]{--tint:#ff9e8a}
 [data-theme^="suissejournal"] [data-t="Visite"]{--tint:#9fe3c4}
 [data-theme^="suissejournal"] [data-c="Restau"]{--p:#ff9e8a}[data-theme^="suissejournal"] [data-c="Bar"]{--p:#c4b5ff}
 [data-theme^="suissejournal"] [data-c="Café"]{--p:#ffe14f}[data-theme^="suissejournal"] [data-c="Musée"]{--p:#ffb3dc}
@@ -925,7 +925,7 @@ body.pret .botnav.tabs{display:flex}
 [data-theme="suissenuit"] [data-t="Expo"]{--tn:247,168,198;--tt:#f8c4d8}
 [data-theme="suissenuit"] [data-t="Ciné"],[data-theme="suissenuit"] [data-t="Atelier"]{--tn:255,215,94;--tt:#f7dc8c}
 [data-theme="suissenuit"] [data-t="Concert / Festival"],[data-theme="suissenuit"] [data-t="Concert"],[data-theme="suissenuit"] [data-t="Festival"]{--tn:154,166,240;--tt:#c3cbf7}
-[data-theme="suissenuit"] [data-t="Spectacle"]{--tn:236,91,79;--tt:#f6aaa3}
+[data-theme="suissenuit"] [data-t="Théâtre"]{--tn:236,91,79;--tt:#f6aaa3}
 [data-theme="suissenuit"] [data-t="Visite"]{--tn:143,209,168;--tt:#b4e3c5}
 [data-theme="suissenuit"] .tg[data-t],[data-theme="suissenuit"] .bar[data-t]{background:rgba(var(--tn),.2);color:var(--tt)}
 [data-theme="suissenuit"] .legend .sw[data-t]{background:rgba(var(--tn),.6)}
@@ -988,3 +988,73 @@ input[type=url],input[type=text],input[type=search],input[type=date],input[type=
 .row .lbl{width:62px}
 .row .chips{-webkit-mask:linear-gradient(90deg,#000 calc(100% - 18px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 18px),transparent);padding-right:14px}
 .themes .row .chips,.fcol .chips{-webkit-mask:none;mask:none;padding-right:0}
+
+/* =========================================================
+   v1.9.0 : À venir par onglets (Expos, Théâtre, Concerts, Films, Autres)
+   av… : lignes ; cr / cp : jour de concert réservé / pas réservé
+   ========================================================= */
+.gear.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.ecats{display:flex;margin:0 0 10px;border-bottom:1px solid var(--line2)}
+.ecats button{flex:1 1 auto;min-width:0;height:42px;padding:0 2px;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;background:none;font:inherit;font-size:14px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.ecats .on{color:var(--ink);border-bottom-color:var(--orange)}
+.ur{color:var(--coral)!important;font-weight:600}
+.avl{margin-bottom:10px}
+.avh{margin:14px 0 2px;font-size:13.5px;font-weight:600;color:var(--muted)}
+.avi{display:flex;align-items:center;gap:11px;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.avi.film{padding:5px 0}
+.avv{position:relative;flex:none;width:46px;height:46px;border-radius:8px;overflow:hidden;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 40%,var(--card));color:var(--ink)}
+.avv svg{width:22px;height:22px;opacity:.75}
+.avv img,.affi img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.avt{flex:1;min-width:0}
+.avt b{display:block;font-size:14.5px;font-weight:600;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avt small{display:block;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avi .prog,.salle .prog{display:block;background:var(--line2);margin:4px 0 1px}
+.avi .prog i,.salle .prog i,.pinfo .prog i{background:var(--ink)}
+.avi .prog.fin i,.salle .prog.fin i,.pinfo .prog.fin i{background:var(--orange)}
+.avd{flex:none;text-align:right}
+.avi time{flex:none;display:block;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.avok{flex:none;font-size:12.5px;font-weight:600;color:var(--ok);white-space:nowrap}
+/* films : affiche en hauteur, encart « Au cinéma actuellement » */
+.affi{position:relative;flex:none;width:28px;height:42px;border-radius:4px;overflow:hidden;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 40%,var(--card));color:var(--ink)}
+.affi svg{width:16px;height:16px;opacity:.7}
+.affi.gr{width:100%;height:auto;aspect-ratio:2/3;border-radius:7px;margin-bottom:5px}
+.affi.gr svg{width:26px;height:26px}
+.affi.pop{width:56px;height:84px;border-radius:8px}
+.salle{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px 11px}
+.salle h4{margin:0 0 7px;font-size:13.5px;font-weight:600;color:var(--coral)}
+.salleg{display:grid;align-items:start;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:10px 9px}
+.salleg button{display:block;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.salleg b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px;font-weight:600;line-height:1.2;overflow-wrap:anywhere}
+/* concerts : date en grand ; pas réservé = discret */
+.avc{display:flex;align-items:center;gap:11px;padding:7px 12px 7px 8px;margin-bottom:6px;border:1px dashed var(--line2);border-radius:12px;cursor:pointer}
+.avc.ok{background:var(--card);border:1.5px solid var(--ok)}
+.avj{flex:none;min-width:50px;text-align:center;font-size:12px;line-height:1.15;color:var(--muted);white-space:nowrap}
+.avj strong{display:block;font-size:20px;line-height:1.1;letter-spacing:-.03em}
+.avc.ok .avj strong{color:var(--ink)}
+.avc:not(.ok) .avt b{color:var(--muted)}
+/* festival : jours où j'y vais (pop-up) */
+.fjours{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px;max-height:130px;overflow-y:auto}
+.fjours span{color:var(--muted);margin-right:3px}
+.fjours .chip{padding:5px 10px}
+.field[hidden]{display:none}
+/* calendrier */
+.cnom{z-index:1;pointer-events:none;min-width:0;font-size:11.5px;font-weight:600;line-height:16px;padding:0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cnom.p{color:var(--muted);font-weight:500}
+.cnom.d{text-align:right}
+.ctrait{z-index:1;pointer-events:none;display:block;align-self:center;height:4px;background:var(--c)}
+.ctrait.a{margin-left:4px;border-radius:4px 0 0 4px}
+.ctrait.z{margin-right:4px;border-radius:0 4px 4px 0}
+.ctrait.a.z{border-radius:4px}
+.week{row-gap:1px}
+.cal .day{line-height:1}
+.cal .day .num{width:26px;height:26px;display:grid;place-items:center;border-radius:50%!important}
+.cal .day .num.cr{background:var(--ok)!important;color:#fff!important;opacity:1}
+[data-theme$="nuit"] .cal .day .num.cr{color:#10131a!important}
+.cal .day .num.cp{border:1.5px dashed var(--muted)}
+.legend .ctrait{width:18px;margin:0}
+.lrond{width:13px;height:13px;border-radius:50%!important}
+.lrond.cr{background:var(--ok)}
+.lrond.cp{border:1.5px dashed var(--muted)}
+[data-theme="suissenuit"] .ctrait[data-t]{background:rgba(var(--tn),.75)}
+[data-theme^="suissejournal"] :is(.avv,.affi,.ctrait)[data-t]{background:var(--tint,var(--c))}
+[data-theme="suissejournalnuit"] :is(.avv,.affi)[data-t]{color:#14161f}

@@ -26,4 +26,4 @@ jobs:
         run: |
           for f in sw.js champs-mobile.js notes-idees.js; do node --check "$f"; done
           # modules (import / export) : vérifiés en .mjs
-          for f in app.js excel-style.js firebase-config.js; do cp "$f" "/tmp/$f.mjs"; node --check "/tmp/$f.mjs"; done
+          for f in app.js films.js excel-style.js firebase-config.js; do cp "$f" "/tmp/$f.mjs"; node --check "/tmp/$f.mjs"; done

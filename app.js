@@ -19,14 +19,16 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, terminate, clearIndexedDbPersistence
+  collection, doc, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch, terminate, clearIndexedDbPersistence,
+  query, where, getDocs, getDocsFromServer, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.4.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur } from "./excel-style.js";
+import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.8.2";
+const VERSION = "v1.9.0";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -46,8 +48,18 @@ const EVTS = {
   // niveau : prix de 0 à 3 (Gratuit, €, €€, €€€), déduit du prix en euros s'il est vide
   // heure : pour un événement réservé (« 20:00 »), facultative
   // lieu : le NOM du lieu (« Musée de la Marine ») ; adresse : la rue et la ville, à part
-  keys: ["id", "titre", "type", "lieu", "zone", "debut", "fin", "prix", "lien", "image", "desc", "avec", "statut", "ajoute", "niveau", "heure", "adresse"],
-  headers: ["ID", "Titre", "Type", "Lieu", "Zone", "Début", "Fin", "Prix", "Lien", "Image", "Description", "Avec qui", "Statut", "Ajouté le", "Niveau de prix", "Heure", "Adresse"]
+  // billets : ouverture de la billetterie (concerts) ; jours : jours choisis d'un festival (« 2027-07-03, 2027-07-04 »)
+  keys: ["id", "titre", "type", "lieu", "zone", "debut", "fin", "prix", "lien", "image", "desc", "avec", "statut", "ajoute", "niveau", "heure", "adresse", "billets", "jours"],
+  headers: ["ID", "Titre", "Type", "Lieu", "Zone", "Début", "Fin", "Prix", "Lien", "Image", "Description", "Avec qui", "Statut", "Ajouté le", "Niveau de prix", "Heure", "Adresse", "Billetterie", "Jours choisis"]
+};
+// Films : la fiche (titre, affiche, vu ou pas) vit dans Médiathèque (S.medias) ; ici, seulement ce que
+// Médiathèque ne garde pas (elle efface les champs qu'elle ne connaît pas). Même id des deux côtés.
+// sortie : « 2027-02-10 », « 2027-02 » ou « 2027 » ; salle : « non » = plus en salle ; hors Excel :
+// manuel (date fixée par moi), cherche (dernière recherche en ligne), qf (ajouté depuis ici), desc
+const FILMS = {
+  nom: "Films", arr: "films",
+  keys: ["id", "titre", "sortie", "salle", "lien", "ajoute"],
+  headers: ["ID", "Titre", "Sortie", "En salle", "Lien", "Ajouté le"]
 };
 // Radar : les sites des lieux à surveiller
 const SOURCES = {
@@ -61,8 +73,8 @@ const ADRESSES = {
   keys: ["id", "nom", "cat", "style", "adresse", "ville", "prix", "statut", "lien", "lat", "lng", "notes", "epingle", "ajoute"],
   headers: ["ID", "Nom", "Catégorie", "Style", "Adresse", "Ville", "Prix", "Statut", "Lien", "Latitude", "Longitude", "Notes", "Épinglée", "Ajouté le"]
 };
-const TABLES = [IDEES, EVTS, ADRESSES, SOURCES];
-const DATE_KEYS = ["derniere", "debut", "fin", "ajoute"];
+const TABLES = [IDEES, EVTS, FILMS, ADRESSES, SOURCES];
+const DATE_KEYS = ["derniere", "debut", "fin", "ajoute", "billets"];
 
 const LISTES = {
   avec: ["Solo", "Couple", "Amis"],
@@ -72,7 +84,7 @@ const LISTES = {
   ie: ["Intérieur", "Extérieur", "Les deux"],
   budget: ["Gratuit", "€", "€€", "€€€"],
   energie: ["Chill", "Moyen", "Actif"],
-  type: ["Expo", "Ciné", "Concert / Festival", "Spectacle", "Visite", "Atelier", "Autre"],
+  type: ["Expo", "Théâtre", "Concert / Festival", "Visite", "Atelier", "Autre"], // les films (« Ciné ») sont à part
   zone: ["Paris", "IDF", "Hors IDF"],
   statut: ["À voir", "Réservé", "Fait", "Pas intéressé"],
   srcCat: ["Salles de concert", "Sites d’info", "Salles de spectacle", "Ciné", "Musées"],
@@ -94,23 +106,23 @@ let SHARED = MODE_DEMO ? "" : (() => {
 })();
 
 const S = {
-  idees: [], evts: [], sources: [], adresses: [], notes: "", ameliorations: "", L: LISTES, tab: "idees", picks: [],
+  idees: [], evts: [], sources: [], adresses: [], films: [], medias: [], notes: "", ameliorations: "", L: LISTES, tab: "idees", picks: [],
   pret: false, compte: "",
   // filtres communs au tirage et à la liste d'idées
   f: { avec: "Couple", duree: "Soirée", ou: "Peu importe", meteo: "Peu importe", budget: "Tout" },
   mode: "tirage", q: "", tri: "cat", filt: false, lf: { cat: "Toutes", pin: "Toutes" }, open: {},
-  ef: { type: "Tout", zone: "Tout", prix: "Tout" }, archive: false, later: false,
+  ef: { zone: "Tout", prix: "Tout" }, archive: false, later: false,
   af: { statut: "Tous", cat: "Toutes", prix: "Tout" }, aview: "Liste",
   // tableau des adresses : tri par colonne et filtres à plusieurs choix (flèches ▾ des en-têtes)
   atri: { k: "nom", s: 1 }, acol: { cat: [], style: [], prix: [], statut: [] },
-  // view : Cartes / Liste / Calendrier ; calMode : Semaine / Mois
+  // À venir : ecat = onglet (Expos, Théâtre…), cal = calendrier ouvert ; calMode : Semaine / Mois
   fopen: {}, // filtres dépliés, par onglet
   addOpen: {}, // cadre « Ajouter » déplié, par onglet
-  view: "Cartes", calMode: "Semaine", calWeek: "", calMonth: "", calDay: "",
+  ecat: "Expos", cal: false, calMode: "Mois", calWeek: "", calMonth: "", calDay: "",
   // vues ouvertes au démarrage, choisies dans Paramètres (synchronisées entre appareils)
-  reglages: { vueIdees: "tirage", vueEvts: "Cartes" }
+  reglages: { vueIdees: "tirage", vueEvts: "Liste" }
 };
-const REG_DEFAUT = { vueIdees: "tirage", vueEvts: "Cartes" };
+const REG_DEFAUT = { vueIdees: "tirage", vueEvts: "Liste" };
 const MO = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 /* ---------- 2. Stockage : Firebase ---------- */
@@ -123,6 +135,7 @@ const MO = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", 
 let db = null, auth = null, uid = null, arrets = [];
 const coll = arr => collection(db, "users", uid, NOM_APPLI, "donnees", arr);
 const refDonnees = () => doc(db, "users", uid, NOM_APPLI, "donnees");
+const collMedias = () => collection(db, "users", uid, "app-mediatheque", "donnees", "medias");
 
 // Le refus du serveur arrive plus tard (on n'attend pas le réseau) : on nomme la fiche concernée.
 function erreurEcriture(err, nom) {
@@ -148,19 +161,60 @@ function effacer(arr, id) {
   deleteDoc(doc(coll(arr), String(id))).catch(erreurEcriture);
 }
 
+// Plusieurs écritures liées (films : ici ET dans Médiathèque), tout ou rien par paquet de 400.
+// ops : [action, tableau, id, données], action = set (tout le document) / maj (ces champs) / del
+function lot(ops) {
+  ops.forEach(([act, arr, id, d]) => {
+    const i = S[arr].findIndex(x => x.id === id);
+    if (act === "del") { if (i >= 0) S[arr].splice(i, 1); }
+    else if (act === "maj") { if (i >= 0) S[arr][i] = { ...S[arr][i], ...d }; }
+    else if (i >= 0) S[arr][i] = { ...d, id };
+    else S[arr].push({ ...d, id });
+  });
+  if (MODE_DEMO) { sauverMediasDemo(); sauverDemo(); return Promise.resolve(); }
+  const envois = [];
+  for (let k = 0; k < ops.length; k += 400) {
+    const b = writeBatch(db);
+    ops.slice(k, k + 400).forEach(([act, arr, id, d]) => {
+      const ref = arr === "medias" ? doc(collMedias(), id) : doc(coll(arr), id);
+      if (act === "del") return b.delete(ref);
+      let o = { ...d };
+      if (arr === "medias") { delete o.id; o.maj = serverTimestamp(); } // même format que Médiathèque
+      else if (act === "set") o.id = id;
+      act === "set" ? b.set(ref, o) : b.update(ref, o);
+    });
+    envois.push(b.commit());
+  }
+  return Promise.all(envois);
+}
+
+// Démo : les films viennent de la démo de Médiathèque (même navigateur)
+function lireMediasDemo() {
+  try { return (JSON.parse(localStorage.getItem("mediatheque-demo")) || {}).medias || []; } catch (e) { return []; }
+}
+function sauverMediasDemo() {
+  try {
+    const d = JSON.parse(localStorage.getItem("mediatheque-demo")) || {};
+    d.medias = (d.medias || []).filter(m => m.type !== "film").concat(S.medias);
+    localStorage.setItem("mediatheque-demo", JSON.stringify(d));
+  } catch (e) { /* stockage plein ou bloqué */ }
+}
+
 // Mode démo : tout l'état est recopié dans le navigateur, juste après chaque modification
 let demoT = null;
 function sauverDemo() {
   clearTimeout(demoT);
   demoT = setTimeout(() => {
-    const d = { idees: S.idees, evts: S.evts, sources: S.sources, adresses: S.adresses, notes: S.notes, ameliorations: S.ameliorations, reglages: S.reglages };
+    const d = { idees: S.idees, evts: S.evts, sources: S.sources, adresses: S.adresses, films: S.films, notes: S.notes, ameliorations: S.ameliorations, reglages: S.reglages };
     try { localStorage.setItem("qf-demo", JSON.stringify(d)); } catch (e) { /* stockage plein ou bloqué */ }
   }, 0);
 }
 function demarrerDemo() {
   let d = {};
   try { d = JSON.parse(localStorage.getItem("qf-demo")) || {}; } catch (e) { /* rien de gardé */ }
-  ["idees", "evts", "sources", "adresses"].forEach(arr => { S[arr] = Array.isArray(d[arr]) ? d[arr] : []; });
+  ["idees", "evts", "sources", "adresses", "films"].forEach(arr => { S[arr] = Array.isArray(d[arr]) ? d[arr] : []; });
+  S.evts = S.evts.map(normEvt);
+  S.medias = lireMediasDemo().filter(m => m.type === "film");
   S.notes = String(d.notes || "");
   S.ameliorations = String(d.ameliorations || "");
   S.reglages = Object.assign({}, REG_DEFAUT, d.reglages);
@@ -168,6 +222,7 @@ function demarrerDemo() {
   S.compte = "Mode démo (données sur cet appareil seulement)";
   majSynchro();
   demarrerAffichage();
+  ranger();
 }
 
 function newId() {
@@ -261,7 +316,7 @@ const API = {
     setDoc(refDonnees(), { notes: String(txt || "").slice(0, 500000) }, { merge: true }).catch(erreurEcriture);
     return true;
   },
-  extractEvent: url => lecteur("event", { url }),
+  extractEvent: url => lecteur("event", { url }).then(normEvt),
   parseEventText: (texte, type, titre) => lecteur("texte", { texte, type, titre }),
   extractPlace: url => lecteur("place", { url })
 };
@@ -289,6 +344,8 @@ function sauverReglages() {
 
 // Film : le lecteur de liens met une fin « au hasard » à +1 mois. On ne la garde pas :
 // un film n'a pas de date de fin connue (le calendrier l'affiche quand même sur 1 mois).
+// « Spectacle » s'appelle « Théâtre » depuis la v1.9.0 (le lecteur de liens et les vieux Excel disent encore Spectacle)
+const normEvt = o => o && o.type === "Spectacle" ? { ...o, type: "Théâtre" } : o;
 function sansFinInventee(o) {
   if (o.type === "Ciné" && o.debut && o.fin === plusUnMois(o.debut)) o.fin = "";
   return o;
@@ -331,23 +388,40 @@ function rerendre() {
 }
 document.addEventListener("focusout", () => { if (renduEnAttente) setTimeout(() => { renduEnAttente = false; rerendre(); }, 50); });
 
+const serveur = {}; // tableau -> true quand sa dernière lecture vient bien du serveur (pas de la copie locale)
 function ecouter() {
   const attendus = new Set(["idees", "evts", "sources", "adresses", "donnees"]);
   const premier = cle => { if (attendus.delete(cle) && !attendus.size) demarrerAffichage(); };
-  ["idees", "evts", "sources", "adresses"].forEach(arr => {
+  // « films » n'est pas dans « attendus » : l'appli s'ouvre sans l'attendre
+  ["idees", "evts", "sources", "adresses", "films"].forEach(arr => {
     arrets.push(onSnapshot(coll(arr), { includeMetadataChanges: true }, snap => {
       majSynchro(arr, snap.metadata);
-      const recu = snap.docs.map(d => d.data()).sort(parCree);
+      serveur[arr] = !snap.metadata.fromCache;
+      let recu = snap.docs.map(d => d.data()).sort(parCree);
+      if (arr === "evts") recu = recu.map(normEvt);
       if (enTexte(recu) !== enTexte(S[arr])) {
         S[arr] = recu;
         if (arr === "idees") S.picks = S.picks.filter(id => recu.some(i => i.id === id));
         rerendre();
       }
       premier(arr);
+      ranger();
     }, accesRefuse));
   });
+  // Médiathèque : seulement les films « À voir » (un film vu disparaît donc d'ici tout seul)
+  arrets.push(onSnapshot(query(collMedias(), where("type", "==", "film"), where("statut", "==", "avoir")), { includeMetadataChanges: true }, snap => {
+    majSynchro("medias", snap.metadata);
+    serveur.medias = !snap.metadata.fromCache;
+    if (snap.docChanges().length || !S.mediasLus) {
+      S.mediasLus = true;
+      S.medias = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+      if (S.tab === "evts") rerendre();
+    }
+    ranger();
+  }, e => { console.error(e); toast("Films de Médiathèque illisibles"); }));
   arrets.push(onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
     majSynchro("donnees", snap.metadata);
+    serveur.donnees = !snap.metadata.fromCache;
     const n = snap.exists() ? String(snap.data().notes || "") : "";
     S.ameliorations = snap.exists() ? String(snap.data().ameliorations || "") : "";
     window.NotesIdees?.maj(S.ameliorations); // un autre appareil a pu les changer
@@ -360,6 +434,7 @@ function ecouter() {
       if (S.tab === "notes") rerendre();
     }
     premier("donnees");
+    ranger();
   }, accesRefuse));
 }
 
@@ -377,7 +452,7 @@ function demarrerAffichage() {
   S.pret = true;
   // vues de départ choisies dans Paramètres
   S.mode = S.reglages.vueIdees === "liste" ? "liste" : "tirage";
-  S.view = ["Cartes", "Liste", "Calendrier"].includes(S.reglages.vueEvts) ? S.reglages.vueEvts : "Cartes";
+  S.cal = S.reglages.vueEvts === "Calendrier";
   suggest();
   // lien partagé : Google Maps -> Adresses, le reste -> À venir
   const lien = SHARED; SHARED = "";
@@ -529,6 +604,11 @@ async function togglePin(id) {
 const actif = e => !e.statut || e.statut === "À voir" || e.statut === "Réservé";
 const reserve = e => e.statut === "Réservé";
 
+// Onglet d'un événement. « Autres » n'apparaît que s'il contient quelque chose.
+const catEvt = e => e.type === "Expo" ? "Expos" : e.type === "Théâtre" ? "Théâtre" : /Concert|Festival/.test(e.type) ? "Concerts" : e.type === "Ciné" ? "Films" : "Autres";
+const CATS = ["Expos", "Théâtre", "Concerts", "Films", "Autres"];
+const TYPE_ONGLET = { Expos: "Expo", Théâtre: "Théâtre", Concerts: "Concert / Festival" };
+
 // Trois genres de dates :
 //   jour    : un seul jour précis (concert, atelier…) — début = fin, ou pas de fin pour ces types-là
 //   ouvert  : pas de fin connue (films à l'affiche, spectacles en tournée…)
@@ -577,13 +657,15 @@ function dateLigne(e) {
   if (!e.debut || e.debut <= t) return [ICON.g_periode, "jusqu’au " + fmt(e.fin)];
   return [ICON.g_periode, fmt(e.debut) + " → " + fmt(e.fin)];
 }
-// Période déjà commencée : part du temps écoulé, en % (barre de temps restant)
+// Période déjà commencée : part du temps écoulé, en % (barre de temps restant).
+// Début inconnu : la barre part du jour où je l'ai ajoutée.
 function progression(e) {
-  if (evGenre(e) !== "periode" || !e.debut || !e.fin) return null;
+  const debut = e.debut || e.ajoute;
+  if (evGenre(e) !== "periode" || !debut || !e.fin) return null;
   const t = today();
-  if (e.debut > t || e.fin < t) return null;
-  const total = days(e.debut, e.fin);
-  return total > 0 ? Math.round(100 * days(e.debut, t) / total) : null;
+  if (debut > t || e.fin < t) return null;
+  const total = days(debut, e.fin);
+  return total > 0 ? Math.round(100 * days(debut, t) / total) : null;
 }
 // Étiquettes de la carte : compte à rebours, et « Réservé » si c'est le cas
 function badges(e) {
@@ -591,15 +673,8 @@ function badges(e) {
   return `<span class="badge ${e.st.cls || ""}">${esc(e.st.label)}</span>` +
     (reserve(e) ? `<span class="badge resa">${ICON.check}Réservé${h && evGenre(e) !== "jour" ? " · " + esc(h) : ""}</span>` : "");
 }
-// Petits tags colorés (thèmes Suisse) : catégorie avec son emoji, temps restant, réservé
-// Libellés raccourcis pour tenir côte à côte sur une carte (« Finit dans 10 j » -> « Fin 10 j »)
+// Libellés raccourcis pour tenir à droite d'une ligne (« Finit dans 10 j » -> « Fin 10 j »)
 const tagCourt = s => String(s).replace(/^Finit dans /, "Fin ").replace(/^Dernier jour !$/, "Dernier jour");
-function tagsEvt(e) {
-  const court = { "Concert / Festival": "Concert" }[e.type] || e.type;
-  return (e.type ? `<span class="tg tt" data-t="${esc(e.type)}">${typeEmo(e.type)} ${esc(court)}</span>` : "") +
-    `<span class="tg t-${e.st.cls || "neutre"}">${esc(tagCourt(e.st.label))}</span>` +
-    (reserve(e) ? `<span class="tg resa" title="Réservé">✓</span>` : "");
-}
 
 // Avant, le lieu mélangeait nom et adresse (« Philharmonie – 221 av. Jean-Jaurès, 75019 Paris »).
 // On sépare : ce qui est avant « – » est le nom ; une simple adresse va dans « adresse ».
@@ -625,7 +700,7 @@ function evSorted() {
 /* ---------- émojis ---------- */
 const EMO_CAT = { Culture: "🏛️", Sortie: "🍹", Sport: "🏃", Cuisine: "🍳", Créatif: "🎨", Apprendre: "📚", Détente: "🛋️",
   Maison: "🏠", Nature: "🌿", Jeux: "🎲", Projets: "🗺️" };
-const EMO_TYPE = { Expo: "🖼️", Ciné: "🎬", "Concert / Festival": "🎶", Concert: "🎶", Festival: "🎶", Spectacle: "🎭",
+const EMO_TYPE = { Expo: "🖼️", Ciné: "🎬", "Concert / Festival": "🎶", Concert: "🎶", Festival: "🎶", Théâtre: "🎭",
   Visite: "🧭", Atelier: "✂️", Autre: "✨" };
 // Icônes au trait des types (thème Suisse : posées sur le fond teinté quand il n'y a pas d'image)
 const svgT = d => `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -633,7 +708,7 @@ const IC_TYPE = {
   Expo: svgT('<path d="M8.5 7L12 3.5 15.5 7"/><rect x="3.5" y="7" width="17" height="13" rx="1"/><rect x="6.5" y="10" width="11" height="7"/>'),
   Ciné: svgT('<rect x="3" y="9" width="18" height="11" rx="1.5"/><path d="M3 9l2.5-5 15.5 2-1 3M8 4.5L10 9M13.5 5.2L15.5 9"/>'),
   Concert: svgT('<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
-  Spectacle: svgT('<path d="M5 4h14v7a7 7 0 0 1-14 0z"/><path d="M9 9h.01M15 9h.01M9.5 13.5a3.5 3.5 0 0 0 5 0"/>'),
+  Théâtre: svgT('<path d="M5 4h14v7a7 7 0 0 1-14 0z"/><path d="M9 9h.01M15 9h.01M9.5 13.5a3.5 3.5 0 0 0 5 0"/>'),
   Visite: svgT('<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>'),
   Atelier: svgT('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 7.5L20 18M8 16.5L20 6"/>'),
   Autre: svgT('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>')
@@ -712,7 +787,7 @@ function chipRow(label, key, opts, store, icon, acc) {
 // point orange : au moins un filtre actif). On la touche pour déplier les lignes de pastilles.
 // lignes : [libellé, clé, choix possibles, où ranger le choix, icône, couleur d'accent]
 const NEUTRES = ["Tout", "Tous", "Toutes", "Peu importe"];
-const RESUME_NEUTRE = { ou: "partout", budget: "tout prix", prix: "tout prix", type: "tous types", zone: "toutes zones", statut: "tous statuts" };
+const RESUME_NEUTRE = { ou: "partout", budget: "tout prix", prix: "tout prix", zone: "toutes zones", statut: "tous statuts" };
 function blocFiltres(zone, lignes) {
   const morceaux = [];
   let actifs = 0;
@@ -786,10 +861,10 @@ const basculeVue = (act, cur, vues) => `<div class="modebar"><div class="seg">${
 const btnAjout = (act, ouvert, zone) => `<button class="addbtn ic ${ouvert ? "on" : ""}" data-act="${act}" data-v="${zone || ""}"
   ${act === "add-open" ? `aria-expanded="${ouvert}"` : ""} title="${ouvert ? "Fermer" : "Ajouter"}" aria-label="${ouvert ? "Fermer" : "Ajouter"}">${ouvert ? ICON.x : ICON.plus}</button>`;
 const btnReglages = () => `<button class="gear" data-act="settings" title="Réglages" aria-label="Réglages">${ICON.gear}</button>`;
-function titrePage(zone, titre, compte, actAdd) {
+function titrePage(zone, titre, compte, actAdd, extra) {
   const ouvert = !actAdd && !!S.addOpen[zone];
   return `<div class="ptitle"><h2>${titre}</h2>${compte ? `<span class="pcount">${esc(compte)}</span>` : ""}
-    ${btnAjout(actAdd || "add-open", ouvert, zone)}${btnReglages()}</div>`;
+    ${extra || ""}${btnAjout(actAdd || "add-open", ouvert, zone)}${btnReglages()}</div>`;
 }
 // Cadre d'ajout : coller un lien (lu automatiquement) ou remplir à la main
 function blocAjout(zone, titre, idChamp, aide, actLire, idBtn, actMain) {
@@ -801,33 +876,235 @@ function blocAjout(zone, titre, idChamp, aide, actLire, idBtn, actMain) {
 }
 
 function renderEvts() {
-  const all = evSorted();
-  const vis = all.filter(e => (S.ef.type === "Tout" || e.type === S.ef.type) && (S.ef.zone === "Tout" || e.zone === S.ef.zone) && prixOk(niveauEvt(e), S.ef.prix));
-  const act = vis.filter(e => !e.st.arch), arch = vis.filter(e => e.st.arch);
-  // par défaut : ce qui est déjà ouvert ou commence dans les 7 jours ; le reste derrière un lien
-  const lim = addDays(today(), 7);
-  // les réservés remontent en tête (le tri par date est gardé à l'intérieur de chaque groupe)
-  const now = act.filter(e => !e.debut || e.debut <= lim).sort((a, b) => reserve(b) - reserve(a));
-  const later = act.filter(e => e.debut && e.debut > lim).sort((a, b) => reserve(b) - reserve(a));
-  // titre de page (affiché seulement par certains thèmes, ex. Suisse)
-  return titrePage("evts", "À venir") +
-    blocAjout("evts", "Ajouter un événement", "url", "Coller un lien…", "extract", "go", "new-evt") +
-    basculeVue("view", S.view, [["Cartes", ICON.grille], ["Liste", ICON.list], ["Calendrier", ICON.cal]]) +
-    blocFiltres("evts", [
-      ["Type", "type", ["Tout"].concat(S.L.type), S.ef, o => EMO_TYPE[o], 2],
-      ["Zone", "zone", ["Tout"].concat(S.L.zone), S.ef, null, 3],
-      ["Prix", "prix", PRIX_CHOIX, S.ef, null, 5]]) +
-    (S.view === "Calendrier" ? renderCal(vis) :
-    (now.length ? grilleEvts(now) : `<div class="empty"><span class="big">🌱</span>Rien en cours cette semaine.<br>${later.length ? "Regarde plus loin juste en dessous, ou colle" : "Colle"} un lien juste au-dessus !</div>`) +
-    (later.length ? `<button class="link" data-act="later">${S.later ? "Masquer" : "Voir"} ce qui commence plus tard (${later.length})</button>` +
-      (S.later ? grilleEvts(later) : "") + "<br>" : "") +
-    (arch.length ? `<button class="link" data-act="archive">${S.archive ? "Masquer" : "Voir"} les passés et faits (${arch.length})</button>` +
-      (S.archive ? grilleEvts(arch) : "") : ""));
+  const presents = CATS.filter(c => c !== "Autres" || S.evts.some(e => catEvt(e) === c));
+  if (!presents.includes(S.ecat)) S.ecat = "Expos";
+  const cat = S.ecat, film = cat === "Films" && !S.cal;
+  const btnCal = `<button class="gear ${S.cal ? "on" : ""}" data-act="cal-open" aria-pressed="${S.cal}" title="Calendrier" aria-label="Calendrier">${ICON.cal}</button>`;
+  return titrePage("evts", "À venir", "", "", btnCal) +
+    blocAjout("evts", film ? "Ajouter un film" : "Ajouter un événement", "url", "Coller un lien…", "extract", "go", film ? "new-film" : "new-evt") +
+    (S.cal ? renderCal() :
+      `<div class="ecats" role="tablist">${presents.map(c =>
+        `<button role="tab" class="${c === cat ? "on" : ""}" aria-selected="${c === cat}" data-act="ecat" data-v="${c}">${c}</button>`).join("")}</div>` +
+      (film ? renderFilms() : renderCat(cat)));
 }
-// Cartes (2 par ligne) ou liste (une ligne par événement), selon la vue choisie
-const grilleEvts = arr => S.view === "Liste"
-  ? `<div class="evlist">${arr.map(evLigne).join("")}</div>`
-  : `<div class="evgrid">${arr.map(evCard).join("")}</div>`;
+
+// Onglets Expos, Théâtre, Concerts, Autres
+function renderCat(cat) {
+  const all = evSorted().filter(e => catEvt(e) === cat);
+  const conc = cat === "Concerts";
+  const vis = conc ? all : all.filter(e => (S.ef.zone === "Tout" || e.zone === S.ef.zone) && prixOk(niveauEvt(e), S.ef.prix));
+  const act = vis.filter(e => !e.st.arch), arch = vis.filter(e => e.st.arch).reverse();
+  // expos, théâtre : ce qui est ouvert ou commence dans les 7 jours ; le reste derrière un lien
+  const lim = addDays(today(), 7);
+  const now = conc ? act : act.filter(e => !e.debut || e.debut <= lim).sort((a, b) => reserve(b) - reserve(a));
+  const later = conc ? [] : act.filter(e => e.debut && e.debut > lim).sort((a, b) => reserve(b) - reserve(a));
+  const vide = { Expos: "Aucune expo en cours.", Théâtre: "Aucune pièce en cours.", Concerts: "Aucun concert prévu.", Autres: "Rien en cours." }[cat];
+  return (conc ? "" : blocFiltres("evts", [
+      ["Zone", "zone", ["Tout"].concat(S.L.zone), S.ef, null, 3],
+      ["Prix", "prix", PRIX_CHOIX, S.ef, null, 5]])) +
+    (now.length ? listeEvts(now) : `<div class="empty">${vide}</div>`) +
+    (later.length ? `<button class="link" data-act="later">${S.later ? "Masquer" : "Voir"} ce qui commence plus tard (${later.length})</button>` +
+      (S.later ? listeEvts(later) : "") + "<br>" : "") + blocPasses(arch);
+}
+const blocPasses = arch => arch.length ? `<button class="link" data-act="archive">${S.archive ? "Masquer" : "Voir"} les passés et faits (${arch.length})</button>` +
+  (S.archive ? listeEvts(arch) : "") : "";
+const listeEvts = arr => `<div class="avl">${arr.map(e => catEvt(e) === "Concerts" ? evConcert(e) : evLigne(e)).join("")}</div>`;
+
+/* ---------- Films (liste partagée avec Médiathèque) ---------- */
+const JOURS_SALLE = 42; // 6 semaines à l'affiche
+const URL_MEDIA = id => new URL(`../app-mediatheque/${MODE_DEMO ? "?demo" : ""}#fiche=${encodeURIComponent(id)}`, location.href.split("#")[0]).href;
+const JOUR_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const moisLong = iso => { const s = new Date(iso.slice(0, 7) + "-15T12:00:00").toLocaleDateString("fr-FR", iso.slice(0, 4) === today().slice(0, 4) ? { month: "long" } : { month: "long", year: "numeric" }); return s[0].toUpperCase() + s.slice(1); };
+const jourMois = iso => +iso.slice(8) + (iso.slice(8) === "01" ? "er" : "") + " " + MO[+iso.slice(5, 7) - 1]; // année déjà dans le titre du groupe
+const infoFilm = id => S.films.find(x => x.id === id) || {};
+
+// Où ranger un film : « salle », « mois » (à venir), « tard » (année seule), « inconnu », ou "" = pas montré ici
+function etatFilm(m, i = infoFilm(m.id)) {
+  const t = today(), an = +t.slice(0, 4), sortie = i.sortie || (m.annee ? String(m.annee) : "");
+  const r = { m, i, sortie, ou: "" };
+  if (i.salle === "non") return r;
+  if (!sortie) r.ou = i.qf ? "inconnu" : "";
+  else if (sortie.length === 4) r.ou = +sortie > an ? "tard" : +sortie === an ? "inconnu" : "";
+  else {
+    const jour = JOUR_ISO.test(sortie) ? sortie : sortie + "-01";
+    if (jour > t || sortie === t.slice(0, 7)) r.ou = "mois";
+    else if (days(jour, t) <= JOURS_SALLE) { r.ou = "salle"; r.pct = Math.round(100 * days(jour, t) / JOURS_SALLE); r.reste = JOURS_SALLE - days(jour, t); }
+  }
+  return r;
+}
+const mesFilms = () => {
+  const infos = new Map(S.films.map(i => [i.id, i]));
+  return S.medias.filter(m => m.statut === "avoir" && !m.aVerifier).map(m => etatFilm(m, infos.get(m.id) || {})).filter(f => f.ou)
+    .sort((a, b) => a.sortie.localeCompare(b.sortie) || String(a.m.titre).localeCompare(String(b.m.titre), "fr"));
+};
+const affiche = (m, cls) => `<span class="affi ${cls || ""}" data-t="Ciné">${IC_TYPE["Ciné"]}${imageEvt({ image: m.miniature || m.image })}</span>`;
+const quandFilm = s => !s ? "date inconnue" : JOUR_ISO.test(s) ? fmt(s) : s.length === 7 ? moisLong(s).toLowerCase() : s;
+
+function renderFilms() {
+  const films = mesFilms(), salle = films.filter(f => f.ou === "salle");
+  const groupes = [];
+  films.filter(f => f.ou !== "salle").forEach(f => {
+    const nom = f.ou === "mois" ? moisLong(f.sortie) : f.ou === "tard" ? "Plus tard" : "Date inconnue";
+    const g = groupes.find(x => x.nom === nom);
+    if (g) g.l.push(f); else groupes.push({ nom, l: [f] });
+  });
+  const rang = g => ["mois", "tard", "inconnu"].indexOf(g.l[0].ou);
+  groupes.sort((a, b) => rang(a) - rang(b));
+  const evts = evSorted().filter(e => catEvt(e) === "Films");
+  const places = evts.filter(e => !e.st.arch && reserve(e)); // places déjà réservées avant la v1.9.0 : gardées telles quelles
+  setTimeout(chercherSorties, 0);
+  return (places.length ? listeEvts(places) : "") +
+    (salle.length ? `<section class="salle"><h4>Au cinéma actuellement</h4><div class="salleg">${salle.map(f =>
+      `<button data-act="film-pop" data-id="${esc(f.m.id)}">${affiche(f.m, "gr")}<b>${esc(f.m.titre)}</b><span class="prog ${f.reste <= 7 ? "fin" : ""}"><i style="width:${f.pct}%"></i></span></button>`).join("")}</div></section>` : "") +
+    groupes.map(g => `<h4 class="avh">${esc(g.nom)}</h4><div class="avl">${g.l.map(f =>
+      `<div class="avi film" data-act="film-pop" data-id="${esc(f.m.id)}">${affiche(f.m)}<div class="avt"><b>${esc(f.m.titre)}</b>${f.m.createur ? `<small>${esc(f.m.createur)}</small>` : ""}</div>${f.ou === "tard" ? `<time>${esc(f.sortie)}</time>` : JOUR_ISO.test(f.sortie) ? `<time>${jourMois(f.sortie)}</time>` : ""}</div>`).join("")}</div>`).join("") +
+    (films.length || places.length ? "" : `<div class="empty">${S.mediasLus || MODE_DEMO ? "Aucun film à venir." : "Chargement…"}</div>`) +
+    blocPasses(evts.filter(e => e.st.arch).reverse());
+}
+
+// Même film ? Même titre (sans accents ni ponctuation), et années à 1 an près quand on les connaît
+const memeFilm = (m, titre, an) => titreNu(m.titre) === titreNu(titre) && (!an || !m.annee || Math.abs(m.annee - an) <= 1);
+const nouveauMedia = (titre, an, image) => ({ type: "film", titre, annee: an || null, createur: "", genres: [], image: lienSur(image), miniature: "", statut: "avoir", passages: [], tags: [], avis: "", cree: Date.now() });
+
+async function enregistrerFilm(o) {
+  const an = +String(o.sortie || "").slice(0, 4) || null;
+  if (o.id) {
+    const i = infoFilm(o.id), m = S.medias.find(x => x.id === o.id);
+    if (!m) throw new Error("ce film n’est plus dans ta liste");
+    // champ date vidé alors qu'on ne connaissait que le mois ou l'année : on garde ce qu'on savait
+    const sortie = o.sortie || (JOUR_ISO.test(i.sortie || "") ? "" : i.sortie || "");
+    const change = sortie !== (i.sortie || "");
+    const ops = [["set", "films", o.id, { ...i, titre: o.titre, sortie, lien: lienSur(o.lien), manuel: change ? !!o.sortie : !!i.manuel, salle: change ? "" : i.salle || "", cree: i.cree || Date.now() }]];
+    const champs = {};
+    if (o.titre !== m.titre) champs.titre = o.titre;
+    if (an && !m.annee) champs.annee = an;
+    if (Object.keys(champs).length) ops.push(["maj", "medias", o.id, champs]);
+    lot(ops).catch(e => erreurEcriture(e, o.titre));
+    return o.id;
+  }
+  let deja = S.medias.find(m => memeFilm(m, o.titre, an));
+  if (!deja && !MODE_DEMO) { // déjà vu ou commencé : pas dans S.medias, on demande à la base
+    const r = await Promise.race([getDocs(query(collMedias(), where("titre", "==", o.titre))), new Promise(ok => setTimeout(ok, 4000))]).catch(() => null);
+    deja = r && r.docs.map(d => ({ ...d.data(), id: d.id })).find(m => m.type === "film" && memeFilm(m, o.titre, an));
+  }
+  if (deja && deja.statut !== "avoir") return null;
+  const id = deja ? deja.id : "qf-" + newId(), i = infoFilm(id);
+  const ops = deja ? [] : [["set", "medias", id, nouveauMedia(o.titre, an, o.image)]];
+  if (deja && deja.aVerifier) ops.push(["maj", "medias", id, { aVerifier: false }]);
+  ops.push(["set", "films", id, { ...i, titre: o.titre, sortie: o.sortie || i.sortie || "", manuel: !!o.sortie || !!i.manuel, salle: "", lien: lienSur(o.lien) || i.lien || "", desc: o.desc || i.desc || "", ajoute: i.ajoute || today(), qf: true, cree: i.cree || Date.now() }]);
+  lot(ops).catch(e => erreurEcriture(e, o.titre));
+  return id;
+}
+
+function supprimerFilm(id) {
+  const m = S.medias.find(x => x.id === id), i = S.films.find(x => x.id === id);
+  if (!m) return closeForm();
+  lot([["del", "medias", id], ["del", "films", id]]).catch(e => erreurEcriture(e, m.titre));
+  closeForm(); render(); vibre("suppr");
+  toast("Film supprimé des deux applis", () => {
+    lot([["set", "medias", id, m]].concat(i ? [["set", "films", id, i]] : [])).catch(e => erreurEcriture(e, m.titre));
+    render(); toast("Restauré");
+  });
+}
+function plusEnSalle(id) {
+  const m = S.medias.find(x => x.id === id), i = infoFilm(id);
+  const mettre = salle => { lot([["set", "films", id, { ...infoFilm(id), titre: m.titre, salle, cree: i.cree || Date.now() }]]).catch(e => erreurEcriture(e, m.titre)); render(); };
+  mettre("non"); closeForm(); vibre("ok");
+  toast("Plus en salle, gardé dans Médiathèque", () => mettre(""));
+}
+
+// Dates de sortie manquantes ou à revérifier (une sortie peut bouger) : à l'ouverture de l'onglet Films,
+// un film à la fois. Ne touche jamais à une date que j'ai mise moi-même.
+let rechercheFilms = false;
+async function chercherSorties() {
+  if (rechercheFilms || !navigator.onLine || !(MODE_DEMO || (serveur.films && serveur.medias))) return;
+  const t = today(), an = +t.slice(0, 4);
+  const aFaire = m => {
+    const i = infoFilm(m.id), age = i.cherche ? days(i.cherche, t) : 999;
+    if (m.statut !== "avoir" || m.aVerifier || i.salle === "non") return false;
+    if (i.qf && !i.cherche && !m.image && !m.miniature) return true; // affiche
+    if (i.manuel || !(m.annee ? m.annee >= an - 1 : i.qf)) return false;
+    return JOUR_ISO.test(i.sortie || "") ? i.sortie > t && age >= 14 : age >= 7;
+  };
+  const liste = S.medias.filter(aFaire).slice(0, 25);
+  if (!liste.length) return;
+  rechercheFilms = true;
+  try {
+    for (const { id, titre, annee } of liste) {
+      const r = await infosFilm(titre, annee);
+      const m = S.medias.find(x => x.id === id);
+      if (!m || m.titre !== titre) continue; // supprimé, vu ou renommé entre-temps
+      const i = infoFilm(id), champs = {};
+      if (r.image && !m.image && !m.miniature) champs.image = r.image;
+      if (r.createur && !m.createur) champs.createur = r.createur;
+      if (r.annee && !m.annee) champs.annee = r.annee;
+      const ops = [["set", "films", id, { ...i, titre, sortie: i.manuel ? i.sortie : r.sortie || i.sortie || "", cherche: t, cree: i.cree || Date.now() }]];
+      if (i.qf && Object.keys(champs).length) ops.push(["maj", "medias", id, champs]); // fiches créées dans Médiathèque : on n'y touche pas
+      lot(ops).catch(e => console.error(e));
+      if (S.tab === "evts" && S.ecat === "Films" && !S.cal) rerendre();
+    }
+  } catch (e) { console.warn("Recherche des sorties arrêtée", e); }
+  rechercheFilms = false;
+}
+
+/* ---------- Rangement automatique ---------- */
+// Lendemain d'un concert : réservé -> « Fait », pas réservé -> supprimé pour de bon.
+// Seulement avec des données confirmées par le serveur, et seulement pour les concerts finis APRÈS
+// l'arrivée de la v1.9.0 (rangeDepuis) : les passés d'avant restent.
+function ranger() {
+  if (!S.pret || !(MODE_DEMO || (serveur.evts && serveur.donnees))) return;
+  const t = today();
+  if (!S.reglages.rangeDepuis) { S.reglages.rangeDepuis = t; sauverReglages(); }
+  const ouvert = (form && form.base.id) || (popup && popup.id);
+  const finis = S.evts.filter(e => {
+    if (catEvt(e) !== "Concerts" || !actif(e) || e.id === ouvert) return false;
+    const fin = [e.debut, e.fin].filter(Boolean).sort().pop();
+    return fin && fin < t && fin >= S.reglages.rangeDepuis;
+  });
+  if (finis.length) {
+    finis.forEach(e => {
+      if (reserve(e)) { e.statut = "Fait"; ecrireChamps("evts", e, { statut: "Fait" }); }
+      else { S.evts = S.evts.filter(x => x.id !== e.id); effacer("evts", e.id); }
+    });
+    rerendre();
+  }
+  transfererFilms();
+}
+
+// Anciens films « À voir » d'ici -> Médiathèque, sans doublon. Id fixe (« qf- » + ancien id) : deux appareils
+// qui transfèrent en même temps écrivent la même fiche. La suppression ici est dans le même paquet que la création.
+let transfert = false;
+async function transfererFilms() {
+  const aPasser = () => S.evts.filter(e => e.type === "Ciné" && actif(e) && !reserve(e) && e.titre && !(popup && popup.id === e.id) && !(form && form.base.id === e.id));
+  if (transfert || !aPasser().length) return;
+  transfert = true;
+  try {
+    const tous = MODE_DEMO ? S.medias.slice() : (await getDocsFromServer(query(collMedias(), where("type", "==", "film")))).docs.map(d => ({ ...d.data(), id: d.id }));
+    let n = 0;
+    const liste = aPasser();
+    for (let k = 0; k < liste.length; k += 100) {
+      const ops = [];
+      liste.slice(k, k + 100).forEach(e => {
+        const an = +String(e.debut || "").slice(0, 4) || null;
+        const memes = tous.filter(m => m.id === "qf-" + e.id || memeFilm(m, e.titre, an));
+        const deja = memes.find(m => m.statut === "avoir") || memes[0];
+        // déjà vu dans Médiathèque : rangé dans les passés, sans rien changer là-bas
+        if (deja && deja.statut !== "avoir") return ops.push(["maj", "evts", e.id, { statut: "Fait" }]);
+        const id = deja ? deja.id : "qf-" + e.id;
+        if (!deja) { const m = nouveauMedia(e.titre, an, e.image); ops.push(["set", "medias", id, m]); tous.push({ ...m, id }); }
+        else if (deja.aVerifier) ops.push(["maj", "medias", id, { aVerifier: false }]);
+        const i = infoFilm(id);
+        ops.push(["set", "films", id, { ...i, titre: e.titre, sortie: i.sortie || e.debut || "", manuel: !!(i.manuel || e.debut), salle: i.salle || "", lien: i.lien || e.lien || "", desc: i.desc || e.desc || "", ajoute: i.ajoute || e.ajoute || today(), qf: true, cree: i.cree || Date.now() }],
+          ["del", "evts", e.id]);
+        n++;
+      });
+      await lot(ops);
+    }
+    rerendre();
+    if (n) toast(n > 1 ? n + " films passés dans Médiathèque" : "1 film passé dans Médiathèque");
+  } catch (e) { console.error("Transfert des films", e); /* hors ligne : au prochain démarrage */ }
+  transfert = false;
+}
 
 /* ---------- calendrier ---------- */
 function addDays(iso, n) {
@@ -869,47 +1146,62 @@ function setCalMode(m) {
   S.calWeek = lundi(S.calDay);
 }
 
-// Une rangée de 7 jours avec les barres des événements (sert pour la semaine et pour le mois).
-// large : vue semaine (nom des jours, heure dans les blocs d'un seul jour)
-// Au-delà de maxL lignes de barres, on affiche « +N » (le détail est dans la liste du jour).
-function rangeeSemaine(ws, periodes, t, mois, large) {
-  const maxL = large ? 6 : 3;
-  const we = addDays(ws, 6);
-  const jours = [...Array(7)].map((_, i) => addDays(ws, i));
-  const lignes = []; // dernière colonne occupée par ligne de frise
+// Jours cochés d'un concert ou d'un festival : ceux que j'ai choisis, sinon tous
+const joursFestival = e => { const l = []; if (e.debut && e.fin > e.debut) for (let d = e.debut; d <= e.fin && l.length < 31; d = addDays(d, 1)) l.push(d); return l; };
+const joursChoisis = e => { const tous = joursFestival(e), l = list(e.jours).filter(d => tous.includes(d)); return l; };
+function joursEvt(e) {
+  const tous = joursFestival(e), choisis = joursChoisis(e);
+  return choisis.length ? choisis : tous.length ? tous : [e.debut || e.fin].filter(Boolean);
+}
+
+// Une semaine du calendrier : numéros, noms des concerts (jour entouré : plein = réservé, pointillé = pas
+// encore), puis un trait fin sans nom par expo ou pièce. large : vue semaine.
+function rangeeSemaine(ws, ponctuels, periodes, t, mois, large) {
+  const we = addDays(ws, 6), jours = [...Array(7)].map((_, i) => addDays(ws, i));
+  const maxN = large ? 5 : 2, maxT = large ? 12 : 5;
   let caches = 0;
-  const barres = periodes.filter(x => x.r[0] <= we && x.r[1] >= ws).map(x => {
-    const s = x.r[0] < ws ? 0 : jours.indexOf(x.r[0]);
-    const f = x.r[1] > we ? 6 : jours.indexOf(x.r[1]);
+  const cercle = {}, etages = [];
+  const noms = [];
+  ponctuels.forEach(({ e, j }) => {
+    const ici = jours.map((iso, i) => j.includes(iso) ? i : -1).filter(i => i >= 0);
+    if (!ici.length) return;
+    const ok = !actif(e) || reserve(e);
+    ici.forEach(i => { cercle[i] = cercle[i] === "cr" || ok ? "cr" : "cp"; });
+    // nom sur 3 colonnes ; en fin de semaine il s'étend vers la gauche
+    const s = ici[0], droite = s > 4, a = droite ? s - 2 : s, b = droite ? s : s + 2;
+    let k = etages.findIndex(l => l.every(([x, y]) => b < x || a > y));
+    if (k < 0) { if (etages.length >= maxN) { caches++; return; } k = etages.length; etages.push([]); }
+    etages[k].push([a, b]);
+    noms.push(`<span class="cnom ${ok ? "" : "p"} ${droite ? "d" : ""}" style="grid-column:${a + 1}/${b + 2};grid-row:${k + 2}">${esc(e.titre)}</span>`);
+  });
+  const n = etages.length, lignes = [];
+  const traits = periodes.filter(x => x.r[0] <= we && x.r[1] >= ws).map(x => {
+    const s = x.r[0] < ws ? 0 : jours.indexOf(x.r[0]), f = x.r[1] > we ? 6 : jours.indexOf(x.r[1]);
     let k = lignes.findIndex(fin => fin < s);
-    if (k < 0) {
-      if (lignes.length >= maxL) { caches++; return ""; }
-      k = lignes.length; lignes.push(f);
-    } else lignes[k] = f;
-    const unJour = x.r[0] === x.r[1];
-    const txt = unJour && large && fmtHeure(x.e.heure) ? fmtHeure(x.e.heure) : x.e.titre;
-    const cls = [unJour && "jour", evGenre(x.e) === "ouvert" && x.r[1] <= we && "ouvert",
-      x.r[0] < ws && "cont-l", x.r[1] > we && "cont-r", reserve(x.e) && "resa"].filter(Boolean).join(" ");
-    return `<div class="bar ${cls}" data-t="${esc(x.e.type)}" style="grid-column:${s + 1}/${f + 2};grid-row:${k + 2}"><span class="emoji garde">${typeEmo(x.e.type)} </span>${esc(txt)}</div>`;
+    if (k < 0) { if (lignes.length >= maxT) { caches++; return ""; } k = lignes.length; lignes.push(f); } else lignes[k] = f;
+    return `<i class="ctrait ${reserve(x.e) ? "r" : ""} ${x.r[0] < ws ? "" : "a"} ${x.r[1] > we ? "" : "z"}" data-t="${esc(x.e.type)}" style="grid-column:${s + 1}/${f + 2};grid-row:${n + k + 2}"></i>`;
   }).join("");
   const cases = jours.map((iso, i) => {
     const cls = [mois && iso.slice(0, 7) !== mois && "out", iso < t && "past", iso === t && "today", iso === S.calDay && "sel", i >= 5 && "we"].filter(Boolean).join(" ");
-    return `<button class="day ${cls}" style="grid-column:${i + 1}" data-act="day" data-v="${iso}">${large ? `<small>${jourSemaine(iso)}</small>` : ""}<span class="num">${+iso.slice(8)}</span></button>`;
+    return `<button class="day ${cls}" style="grid-column:${i + 1}" data-act="day" data-v="${iso}">${large ? `<small>${jourSemaine(iso)}</small>` : ""}<span class="num ${cercle[i] || ""}">${+iso.slice(8)}</span></button>`;
   }).join("");
-  const plus = caches ? `<div class="plusN" style="grid-row:${lignes.length + 2}">+${caches}</div>` : "";
-  return `<div class="week ${large ? "large" : ""}" style="grid-template-rows:${large ? 44 : 28}px ${lignes.length ? `repeat(${lignes.length}, 20px)` : ""} ${caches ? "16px" : "6px"}">${cases}${barres}${plus}</div>`;
+  const plus = caches ? `<div class="plusN" style="grid-row:${n + lignes.length + 2}">+${caches}</div>` : "";
+  return `<div class="week ${large ? "large" : ""}" style="grid-template-rows:${large ? 46 : 31}px ${n ? `repeat(${n}, 16px)` : ""} ${lignes.length ? `repeat(${lignes.length}, 5px)` : ""} ${caches ? "14px" : "4px"}">${cases}${noms.join("")}${traits}${plus}</div>`;
 }
 
-function renderCal(vis) {
+function renderCal() {
   const t = today();
   if (!S.calDay) S.calDay = t;
   if (!S.calMonth) S.calMonth = S.calDay.slice(0, 7);
   if (!S.calWeek) S.calWeek = lundi(S.calDay);
-  const evs = vis.filter(actif).map(e => ({ e, r: evRange(e) })).filter(x => x.r);
-  const sansDate = vis.filter(e => actif(e) && !evRange(e)).length;
-  const on = iso => evs.filter(x => x.r[0] <= iso && iso <= x.r[1]);
-  // Tout est dans la frise ; ceux qui finissent le plus tôt passent en haut (priorité aux fins proches).
-  const periodes = evs.slice().sort((a, b) => a.r[1].localeCompare(b.r[1]) || a.r[0].localeCompare(b.r[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr")); // ordre stable
+  const evs = S.evts.filter(e => catEvt(e) !== "Films"); // pas de films dans le calendrier
+  const duJour = e => catEvt(e) === "Concerts" || evGenre(e) === "jour";
+  // les concerts faits restent entourés dans les jours passés
+  const ponctuels = evs.filter(e => duJour(e) && (actif(e) || e.statut === "Fait")).map(e => ({ e, j: joursEvt(e) })).filter(x => x.j.length)
+    .sort((a, b) => reserve(b.e) - reserve(a.e) || a.j[0].localeCompare(b.j[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr"));
+  // ce qui finit le plus tôt en haut
+  const periodes = evs.filter(e => !duJour(e) && actif(e)).map(e => ({ e, r: evRange(e) })).filter(x => x.r)
+    .sort((a, b) => a.r[1].localeCompare(b.r[1]) || a.r[0].localeCompare(b.r[0]) || String(a.e.titre).localeCompare(String(b.e.titre), "fr"));
 
   let titre, corps;
   if (S.calMode === "Mois") {
@@ -917,18 +1209,19 @@ function renderCal(vis) {
     const debutGrille = lundi(S.calMonth + "-01");
     const finMois = S.calMonth + "-" + String(new Date(y, m, 0).getDate()).padStart(2, "0");
     corps = `<div class="dows">${["L", "M", "M", "J", "V", "S", "D"].map(d => `<div class="dow">${d}</div>`).join("")}</div>`;
-    for (let ws = debutGrille; ws <= finMois; ws = addDays(ws, 7)) corps += rangeeSemaine(ws, periodes, t, S.calMonth, false);
+    for (let ws = debutGrille; ws <= finMois; ws = addDays(ws, 7)) corps += rangeeSemaine(ws, ponctuels, periodes, t, S.calMonth, false);
     titre = new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   } else {
     const a = S.calWeek, b = addDays(a, 6);
     const moisDe = iso => new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { month: "long" });
     titre = a.slice(5, 7) === b.slice(5, 7) ? `${+a.slice(8)} – ${+b.slice(8)} ${moisDe(b)}` : `${+a.slice(8)} ${moisDe(a)} – ${+b.slice(8)} ${moisDe(b)}`;
-    corps = rangeeSemaine(a, periodes, t, "", true);
+    corps = rangeeSemaine(a, ponctuels, periodes, t, "", true);
   }
 
-  const types = [...new Set(evs.map(x => x.e.type).filter(Boolean))];
-  const jour = on(S.calDay).map(x => Object.assign({ st: evState(x.e) }, x.e))
-    .sort((a, b) => reserve(b) - reserve(a) || ((a.fin || "9999") < (b.fin || "9999") ? -1 : 1));
+  const types = [...new Set(periodes.map(x => x.e.type).filter(Boolean))];
+  const st = e => Object.assign({ st: evState(e) }, e);
+  const jour = ponctuels.filter(x => x.j.includes(S.calDay)).map(x => st(x.e))
+    .concat(periodes.filter(x => x.r[0] <= S.calDay && S.calDay <= x.r[1]).map(x => st(x.e)).sort((a, b) => reserve(b) - reserve(a)));
   const titreJour = new Date(S.calDay + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   const unite = S.calMode === "Mois" ? "Mois" : "Semaine";
 
@@ -936,43 +1229,41 @@ function renderCal(vis) {
       `<button class="chip ${S.calMode === v ? "on" : ""}" data-act="calmode" data-v="${v}">${v}</button>`).join("")}${S.calDay !== today() ? `<button class="chip" data-act="cal-today">Aujourd’hui</button>` : ""}</div></div>
     <div class="calhead"><button class="ibtn" data-act="cal-prev" aria-label="${unite} précédent${unite === "Semaine" ? "e" : ""}">${ICON.prev}</button><b>${titre}</b><button class="ibtn go" data-act="cal-next" aria-label="${unite} suivant${unite === "Semaine" ? "e" : ""}">${ICON.next}</button></div>
     <div class="cal">${corps}</div>
-    <div class="legend">${types.map(ty => `<span><i class="sw" data-t="${esc(ty)}"></i>${esc(ty)}</span>`).join("")}
-      <span><i class="sw jour"></i>un seul jour</span><span><i class="sw ouvert"></i>sans fin connue</span><span><i class="sw resa"></i>réservé</span>
-      ${sansDate ? `<span>${sansDate} sans date, visible${sansDate > 1 ? "s" : ""} dans la liste</span>` : ""}</div>
+    <div class="legend">${types.map(ty => `<span><i class="ctrait a z" data-t="${esc(ty)}"></i>${esc(ty)}</span>`).join("")}
+      ${ponctuels.length ? `<span><i class="lrond cr"></i>réservé</span><span><i class="lrond cp"></i>pas réservé</span>` : ""}</div>
     <div class="dayhead">${titreJour}</div>
-    ${jour.length ? `<div class="evlist">${jour.map(evLigne).join("")}</div>` : '<div class="empty">Rien ce jour-là.</div>'}`;
+    ${jour.length ? listeEvts(jour) : '<div class="empty">Rien ce jour-là.</div>'}`;
 }
 
 const niveauEvt = e => e.niveau || niveauPrix(e.prix);
 const imageEvt = e => e.image ? `<img src="${esc(e.image)}" referrerpolicy="no-referrer" alt="" loading="lazy" onerror="this.remove()">` : "";
 
-// Carte compacte : image basse avec seulement les étiquettes, puis titre sur 2 lignes,
-// ligne de date avec l'icône de son genre, barre de temps restant, lieu · prix.
+// Une ligne par expo, pièce… : petite image, titre, lieu · prix, barre de temps, temps restant à droite.
 // Pas de boutons : la toucher ouvre le mini pop-up.
-function evCard(e) {
-  const [ic, quand] = dateLigne(e);
-  const p = progression(e);
-  return `<article class="card evc ${reserve(e) ? "reserve" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
-    <div class="cover" data-t="${esc(e.type)}"><span class="cemo">${typeEmo(e.type)}</span>${typeIc(e.type)}${imageEvt(e)}
-      <div class="bds">${badges(e)}</div>
-      <div class="tags">${tagsEvt(e)}</div>
-    </div>
-    <div class="evbody">
-      <div class="kline"><span>${esc(e.type || "")}</span>${reserve(e) ? '<span class="ok">✓ Réservé</span>' : `<span class="${e.st.cls || ""}">${esc(e.st.label)}</span>`}</div>
-      <h3>${esc(e.titre || "(sans titre)")}</h3>
-      <div class="quand">${ic}<span>${esc(quand)}</span></div>
-      ${p !== null ? `<div class="prog"><i style="width:${p}%"></i></div>` : ""}
-      <div class="evinfo"><div>${esc(lieuPrix(e))}</div></div>
-    </div></article>`;
+function evLigne(e) {
+  const p = progression(e), g = evGenre(e);
+  const datee = g === "jour" || (e.debut && e.debut > today()); // la date compte plus que « Dans 3 sem. »
+  const infos = [datee ? dateLigne(e)[1] : "", catEvt(e) === "Autres" && e.type !== "Autre" ? e.type : "", lieuPrix(e)].filter(Boolean).join(" · ");
+  return `<div class="avi ${reserve(e) ? "resa" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
+    <span class="avv" data-t="${esc(e.type)}">${IC_TYPE[e.type] || IC_TYPE.Autre}${imageEvt(e)}</span>
+    <div class="avt"><b>${esc(e.titre || "(sans titre)")}</b><small>${esc(infos)}</small>${p !== null ? `<div class="prog ${e.st.cls === "urgent" ? "fin" : ""}"><i style="width:${p}%"></i></div>` : ""}</div>
+    <div class="avd"><time class="${e.st.cls === "urgent" ? "ur" : ""}">${esc(tagCourt(e.st.label))}</time>${reserve(e) ? '<span class="avok">✓ Réservé</span>' : ""}</div></div>`;
 }
 
-// Mode liste : une ligne par événement, petite image à gauche (toucher la ligne = mini pop-up)
-function evLigne(e) {
-  const [ic, quand] = dateLigne(e);
-  return `<div class="item evl ${reserve(e) ? "reserve" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
-    <div class="th" data-t="${esc(e.type)}"><span>${typeEmo(e.type)}</span>${typeIc(e.type)}${imageEvt(e)}</div>
-    <div class="tx"><div class="tags">${tagsEvt(e)}</div><b>${esc(e.titre || "(sans titre)")}</b><div class="quand">${ic}<span>${esc(quand)}</span></div><div class="meta">${esc(lieuPrix(e))}</div></div>
-    <div class="dr">${badges(e)}</div></div>`;
+// Concert ou festival : la date en grand. Réservé = cadre vert ; sinon discret (gris, pointillés).
+function evConcert(e) {
+  const t = today(), r = reserve(e) || e.statut === "Fait", d = e.debut || e.fin, tous = joursFestival(e), choisis = joursChoisis(e);
+  const f = tous.length ? e.fin : d, moisDe = iso => MO[+iso.slice(5, 7) - 1];
+  // année écrite seulement si le mois seul prêterait à confusion
+  const an = d && (d < t ? d.slice(0, 4) !== t.slice(0, 4) : days(t, d) > 330) ? " " + d.slice(0, 4) : "";
+  const quand = !d ? "<strong>?</strong>sans date" : f > d
+    ? `${jourSemaine(d)}–${jourSemaine(f)}<strong>${+d.slice(8)}–${+f.slice(8)}</strong>${d.slice(0, 7) === f.slice(0, 7) ? moisDe(d) : moisDe(d) + "–" + moisDe(f)}${an}`
+    : `${d === t ? '<span class="ur">auj.</span>' : jourSemaine(d)}<strong>${+d.slice(8)}</strong>${moisDe(d)}${an}`;
+  const infos = [choisis.length && choisis.length < tous.length ? plur(choisis.length, "jour") + " sur " + tous.length : "", fmtHeure(e.heure), lieuPrix(e)].filter(Boolean).join(" · ");
+  const billets = !r && e.billets && e.billets >= t ? `<small class="ur">${e.billets === t ? "Billets aujourd’hui" : "Billets dès le " + jourMois(e.billets)}</small>` : "";
+  return `<div class="avc ${r ? "ok" : ""}" data-act="ev-pop" data-id="${esc(e.id)}"><div class="avj">${quand}</div>
+    <div class="avt"><b>${esc(e.titre || "(sans titre)")}</b>${infos ? `<small>${esc(infos)}</small>` : ""}${billets}</div>
+    ${reserve(e) ? '<span class="avok">✓ Réservé</span>' : ""}</div>`;
 }
 
 const TRIS = [["cat", "Par catégorie"], ["nom", "A → Z"]];
@@ -1456,8 +1747,10 @@ const F_EVT = [
   ["debut", "Début", "date", "", "half"], ["fin", "Fin", "date", "", "half"],
   ["prix", "Prix en €", "text", "", "half"], ["niveau", "Niveau de prix", "select", "budget", "half"],
   ["statut", "Statut", "select", "statut", "half"], ["heure", "Heure (si réservé)", "time", "", "half"],
+  ["billets", "Ouverture de la billetterie", "date"],
   ["avec", "Avec qui", "checks", "avec"], ["desc", "Description", "textarea"]
 ];
+const F_FILM = [["titre", "Titre", "text"], ["sortie", "Date de sortie", "date"], ["lien", "Lien", "url"]];
 const F_SRC = [["nom", "Nom", "text"], ["lien", "Lien", "url"], ["cat", "Catégorie", "srccat"], ["notes", "Notes", "textarea"]];
 const F_ADR = [
   ["nom", "Nom", "text"], ["cat", "Catégorie", "adrcat", "", "half"], ["style", "Style", "style", "", "half"],
@@ -1468,6 +1761,7 @@ const F_ADR = [
 const KINDS = {
   idee: { fields: F_IDEE, save: "saveIdee", del: "deleteIdee", arr: "idees", req: "nom", nouveau: "Nouvelle idée", vide: "Donne un nom à l’activité", supprime: "Idée supprimée" },
   evt: { fields: F_EVT, save: "saveEvt", del: "deleteEvt", arr: "evts", req: "titre", nouveau: "Nouvel événement", vide: "Donne un titre à l’événement", supprime: "Événement supprimé" },
+  film: { fields: F_FILM, arr: "medias", req: "titre", nouveau: "Nouveau film", vide: "Donne un titre au film" }, // enregistré par enregistrerFilm
   src: { fields: F_SRC, save: "saveSource", del: "deleteSource", arr: "sources", req: "nom", nouveau: "Nouveau site", vide: "Donne un nom au site", supprime: "Site supprimé" },
   adr: { fields: F_ADR, save: "saveAdresse", del: "deleteAdresse", arr: "adresses", req: "nom", nouveau: "Nouvelle adresse", vide: "Donne un nom à l’adresse", supprime: "Adresse supprimée" }
 };
@@ -1476,7 +1770,7 @@ let form = null;
 function fieldHtml([k, label, type, src], v) {
   const id = "f_" + k;
   let input;
-  if (type === "select") input = `<select id="${id}"><option value="">— Aucun —</option>${S.L[src].map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  if (type === "select") input = `<select id="${id}"><option value="">— Aucun —</option>${S.L[src].concat(v && !S.L[src].includes(v) ? v : []).map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (type === "checks") input = `<div class="checks">${S.L[src].map(o => `<label><input type="checkbox" name="${id}" value="${esc(o)}" ${list(v).includes(o) ? "checked" : ""}> ${esc(o)}</label>`).join("")}</div>`;
   else if (type === "textarea") input = `<textarea id="${id}">${esc(v)}</textarea>`;
   else if (type === "cat" || type === "srccat") {
@@ -1492,7 +1786,7 @@ function fieldHtml([k, label, type, src], v) {
     const gs = [...new Set(S.idees.map(grp).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
     input = `<input type="text" id="${id}" list="grps" value="${esc(v)}" placeholder="ex. Balade dans Paris"><datalist id="grps">${gs.map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
   } else input = `<input type="${type}" id="${id}" value="${esc(v)}">`;
-  return `<div class="field"><label for="${id}">${label}</label>${input}</div>`;
+  return `<div class="field" data-champ="${k}"><label for="${id}">${label}</label>${input}</div>`;
 }
 
 // coller : la page n'a pas pu être lue (ex. Shotgun), le bloc « coller le texte » s'ouvre directement.
@@ -1518,7 +1812,20 @@ function openForm(kind, obj, infos, coller) {
       ${obj.id ? `<button class="link sup" data-act="delete">Supprimer</button>` : "<span></span>"}
       <span style="display:flex;gap:8px"><button class="btn" data-act="close">Annuler</button><button class="btn primary" data-act="save">Enregistrer</button></span>
     </div></div></div>`;
+  champBilletterie();
 }
+// « Ouverture de la billetterie » : seulement pour un concert ou un festival
+function champBilletterie() {
+  const b = $('#modal [data-champ="billets"]');
+  if (b) b.hidden = catEvt({ type: $("#f_type").value }) !== "Concerts";
+}
+// Film : les champs viennent des deux applis
+const objForm = (kind, id) => {
+  const o = S[KINDS[kind].arr].find(x => x.id === id);
+  if (kind !== "film" || !o) return o;
+  const i = infoFilm(id);
+  return { id, titre: o.titre, sortie: JOUR_ISO.test(i.sortie || "") ? i.sortie : "", lien: i.lien || "" };
+};
 
 function readForm() {
   const o = Object.assign({}, form.base);
@@ -1591,8 +1898,24 @@ function afficherPopup() {
     if (adr) infos.push(`<div class="padr">${esc(adr)}</div>`);
     notes = e.desc || ""; // description entière
     if (e.lien) btns.push(lienPop(e.lien, ICON.ouvrir, "Ouvrir", "p"));
-    btns.push(btnPop("pop-resa", ICON.billet, reserve(e) ? "Réservé ✓" : "Réservé", reserve(e) ? "r on" : "r"));
-    btns.push(actif(e) ? btnPop("pop-fait", ICON.check, "Fait") : btnPop("pop-avoir", ICON.prev, "Remettre"));
+    const conc = catEvt(e) === "Concerts", passe = conc && e.st.arch && [e.debut, e.fin].filter(Boolean).sort().pop() < today();
+    if (conc && e.billets && e.billets >= today() && !reserve(e)) infos.push(`<div class="ur">Billets dès le ${jourMois(e.billets)}</div>`);
+    const tous = conc && !passe ? joursFestival(e) : [], pris = joursChoisis(e);
+    if (tous.length) infos.push(`<div class="fjours"><span>J’y vais</span>${tous.map(d => `<button class="chip ${pris.includes(d) ? "on" : ""}" data-act="pop-jour" data-v="${d}" aria-pressed="${pris.includes(d)}">${jourSemaine(d)} ${+d.slice(8)}</button>`).join("")}</div>`);
+    if (!passe) btns.push(btnPop("pop-resa", ICON.billet, reserve(e) ? "Réservé ✓" : "Réservé", reserve(e) ? "r on" : "r"));
+    // concert : Réservé ou Supprimer (« Fait » se met tout seul le lendemain)
+    if (conc && (passe || actif(e))) btns.push(btnPop("pop-del", ICON.trash, "Supprimer"));
+    else btns.push(actif(e) ? btnPop("pop-fait", ICON.check, "Fait") : btnPop("pop-avoir", ICON.prev, "Remettre"));
+  } else if (popup.kind === "film") {
+    const f = etatFilm(o), j = JOUR_ISO.test(f.sortie);
+    vignette = affiche(o, "pop");
+    kicker = esc([o.createur, list((o.genres || []).join(","))[0]].filter(Boolean).join(" · "));
+    infos.push(`<div class="quand">${ICON.g_jour}<span>${f.ou === "salle" ? "en salle depuis le " + esc(fmt(j ? f.sortie : f.sortie + "-01")) : !f.sortie || f.ou === "inconnu" ? "date de sortie inconnue" : j ? "sortie le " + esc(fmt(f.sortie)) : "sortie : " + esc(quandFilm(f.sortie))}</span></div>`);
+    if (f.ou === "salle") infos.push(`<div class="prog ${f.reste <= 7 ? "fin" : ""}"><i style="width:${f.pct}%"></i></div>`);
+    notes = f.i.desc || "";
+    if (f.i.lien) btns.push(lienPop(f.i.lien, ICON.ouvrir, "Ouvrir", "p"));
+    btns.push(lienPop(URL_MEDIA(o.id), ICON.check, "Médiathèque"));
+    if (f.ou === "salle") btns.push(btnPop("pop-salle", ICON.x, "Plus en salle"));
   } else if (popup.kind === "idee") {
     vignette = `<div class="pimg" data-c="${esc(o.cat)}"><span>${catEmo(o.cat)}</span></div>${catIllu(o.cat)}`;
     kicker = esc([o.cat, grp(o)].filter(Boolean).join(" · "));
@@ -1665,6 +1988,7 @@ async function saveForm(btn) {
     if (!o.cat) o.cat = "Autres";
   }
   btn.disabled = true; btn.textContent = "…";
+  if (form.kind === "film") return validerFilm(o, btn);
   try {
     const saved = await call(K.save, o);
     const arr = S[K.arr];
@@ -1672,8 +1996,23 @@ async function saveForm(btn) {
     if (i >= 0) arr[i] = saved; else arr.push(saved);
     // événement lointain : on déplie « ce qui commence plus tard » pour le voir tout de suite
     if (form.kind === "evt" && saved.debut > addDays(today(), 7)) S.later = true;
+    if (form.kind === "evt") S.ecat = catEvt(saved); // on montre l'onglet où il vient d'arriver
     closeForm(); render(); vibre("ok"); toast("Enregistré");
   } catch (e) { btn.disabled = false; btn.textContent = "Enregistrer"; }
+}
+
+async function validerFilm(o, btn) {
+  try {
+    const id = await enregistrerFilm(o);
+    if (!id) {
+      btn.disabled = false; btn.textContent = "Enregistrer";
+      return champErreur(o.sortie ? "titre" : "sortie", o.sortie ? "Déjà vu ou commencé dans Médiathèque" : "Déjà vu dans Médiathèque. Un autre film du même nom ? Mets sa date de sortie.");
+    }
+    const m = S.medias.find(x => x.id === id);
+    if (S.tab === "evts") { S.ecat = "Films"; S.cal = false; }
+    closeForm(); render(); vibre("ok");
+    toast(m && !etatFilm(m).ou ? "Rangé dans Médiathèque (plus en salle)" : "Enregistré");
+  } catch (e) { console.error(e); toast("Échec de l’enregistrement"); btn.disabled = false; btn.textContent = "Enregistrer"; }
 }
 
 // Suppression immédiate, avec « Annuler » pendant quelques secondes.
@@ -1682,6 +2021,7 @@ async function deleteForm(btn) {
   await supprimer(form.kind, form.base.id);
 }
 async function supprimer(kind, id) {
+  if (kind === "film") return supprimerFilm(id);
   const K = KINDS[kind];
   const avant = S[K.arr].find(x => x.id === id);
   await call(K.del, id);
@@ -1702,6 +2042,9 @@ async function extract(text) {
   if (!url) return toast("Colle un lien qui commence par http");
   const dup = S.evts.find(e => e.lien === url);
   if (dup) { toast("Déjà dans ta liste"); return openForm("evt", dup); }
+  const dupF = S.films.find(f => f.lien === url && S.medias.some(m => m.id === f.id));
+  if (dupF) { toast("Déjà dans ta liste"); return openForm("film", objForm("film", dupF.id)); }
+  const ongletFilms = S.ecat === "Films" && !S.cal, typeOnglet = S.cal ? "" : TYPE_ONGLET[S.ecat] || "";
   const btn = $("#go");
   if (btn) { btn.disabled = true; btn.textContent = "Lecture…"; }
   // texte partagé avec le lien (partage Android) : il peut contenir la date, le lieu ou le prix
@@ -1713,9 +2056,14 @@ async function extract(text) {
       try { remplirVides(out, await call("parseEventText", reste, out.type, out.titre)); } catch (e) { /* le lien suffit */ }
     }
     sansFinInventee(out);
+    const inconnu = !out.type || out.type === "Autre";
+    if (out.type === "Ciné" || (ongletFilms && inconnu))
+      return openForm("film", { titre: out.titre || "", sortie: out.debut || "", lien: out.lien || url, image: out.image || "", desc: out.desc || "" });
+    if (inconnu && typeOnglet) out.type = typeOnglet;
     openForm("evt", Object.assign({ statut: "À voir", avec: "" }, out), (infos || []).filter(i => !/^Film : fin/.test(i)), bloque);
   } catch (e) {
-    openForm("evt", { lien: url, statut: "À voir" }, ["Lecture impossible : colle le texte de la page ci-dessous, ou complète à la main."], true);
+    if (ongletFilms) return openForm("film", { lien: url }, ["Lecture impossible : complète à la main."]);
+    openForm("evt", { lien: url, statut: "À voir", type: typeOnglet }, ["Lecture impossible : colle le texte de la page ci-dessous, ou complète à la main."], true);
   } finally { if (btn) { btn.disabled = false; btn.textContent = "Lire"; } }
 }
 
@@ -1798,9 +2146,10 @@ function blocStyle() {
 }
 
 // Vue de départ d'un onglet : synchronisée, et appliquée tout de suite
-const vueDepart = (nom, k, choix) => ({ nom, choix, lire: () => S.reglages[k], changer: v => {
+// (« Cartes », choix d'avant la v1.9.0, compte comme « Liste »)
+const vueDepart = (nom, k, choix) => ({ nom, choix, lire: () => choix.some(c => c[0] === S.reglages[k]) ? S.reglages[k] : choix[0][0], changer: v => {
   S.reglages[k] = v;
-  if (k === "vueIdees") S.mode = v; else S.view = v;
+  if (k === "vueIdees") S.mode = v; else S.cal = v === "Calendrier";
   sauverReglages(); render();
 } });
 
@@ -1819,7 +2168,7 @@ function openSettings() {
       { titre: "Carnet", lignes: [{ nom: "Notes", ouvrir: () => { closeForm(); if (S.tab !== "notes") S.tabAvant = S.tab; S.tab = "notes"; render(true); window.scrollTo(0, 0); } }] },
       { titre: "Au démarrage", lignes: [
         vueDepart("Idées", "vueIdees", [["tirage", "Tirage"], ["liste", "Liste"]]),
-        vueDepart("À venir", "vueEvts", [["Cartes", "Cartes"], ["Liste", "Liste"], ["Calendrier", "Calendrier"]])
+        vueDepart("À venir", "vueEvts", [["Liste", "Liste"], ["Calendrier", "Calendrier"]])
       ] }
     ] : [],
     affichage: [navigator.vibrate ? { nom: "Vibration", interrupteur: true, lire: vibreOn, changer: v => {
@@ -1850,7 +2199,7 @@ async function exporter() {
     const wb = new ExcelJS.Workbook();
     TABLES.forEach(T => {
       const cols = T.headers.map((h, i) => ({ header: h, key: T.keys[i], width: LARGEURS[T.keys[i]] || 14 }));
-      const lignes = S[T.arr].map(o => { const l = {}; T.keys.forEach(k => { l[k] = versExcel(k, o[k]); }); return l; });
+      const lignes = S[T.arr].filter(o => T !== FILMS || S.medias.some(m => m.id === o.id)).map(o => { const l = {}; T.keys.forEach(k => { l[k] = versExcel(k, o[k]); }); return l; });
       const ws = ajouterFeuille(wb, T.nom, cols, lignes);
       T.keys.forEach((k, i) => { if (DATE_KEYS.includes(k)) ws.getColumn(i + 1).eachCell((c, n) => { if (n > 1) c.numFmt = "dd/mm/yyyy"; }); });
     });
@@ -1909,6 +2258,7 @@ const nomCle = s => sansAccents(String(s || "").toLowerCase()).replace(/\s+/g, "
 function cibleImport(s) {
   const h = Object.keys(s.rows[0] || {}).map(norm);
   const n = norm(s.name);
+  if (n === "films") return FILMS;
   if (/idee/.test(n) || h.includes("activite")) return IDEES;
   if (/evenement/.test(n) || h.includes("titre")) return EVTS;
   if (/adresse/.test(n) || h.includes("style")) return ADRESSES;
@@ -1961,7 +2311,14 @@ function rowToObj(T, row) {
     if (avec.length) o.avec = avec.join(", ");
   }
   if (o.id !== undefined) o.id = idPropre(o.id);
-  return o[T.keys[1]] ? o : null;
+  if (T === FILMS) {
+    // le film doit exister dans Médiathèque (son propre Excel le restaure, avec un autre id possible)
+    const m = S.medias.find(x => x.id === o.id) || S.medias.find(x => memeFilm(x, o.titre, +String(o.sortie || "").slice(0, 4) || null));
+    if (!m) return null;
+    o.id = m.id;
+    if (o.sortie !== undefined) o.sortie = /^\d{4}(-\d{2}){0,2}$/.test(o.sortie) ? String(o.sortie) : dateIso(o.sortie);
+  }
+  return o[T.keys[1]] ? (T === EVTS ? normEvt(o) : o) : null;
 }
 
 // Fusionne les lignes d'un onglet avec ce qui existe déjà.
@@ -1997,6 +2354,7 @@ function fusion(T, rows, simuler, aEcrire) {
       o.id = o.id || newId();
       const full = {};
       T.keys.forEach(k => { full[k] = o[k] === undefined || o[k] === null ? "" : o[k]; });
+      if (T === FILMS) { full.manuel = !!full.sortie; full.qf = true; }
       full.cree = cree++;
       data.push(full);
       parId[full.id] = parNom[cle(full)] = data.length - 1;
@@ -2012,7 +2370,7 @@ function fusion(T, rows, simuler, aEcrire) {
 }
 
 function importer(sheets, simuler) {
-  const res = { idees: { ajout: 0, maj: 0 }, evts: { ajout: 0, maj: 0 }, sources: { ajout: 0, maj: 0 }, adresses: { ajout: 0, maj: 0 }, ignores: [], notes: "" };
+  const res = { idees: { ajout: 0, maj: 0 }, evts: { ajout: 0, maj: 0 }, sources: { ajout: 0, maj: 0 }, adresses: { ajout: 0, maj: 0 }, films: { ajout: 0, maj: 0 }, ignores: [], notes: "" };
   const aEcrire = [];
   sheets.forEach(s => {
     if (norm(s.name) === "notes") { res.notes = s.notes; return; }
@@ -2048,7 +2406,7 @@ async function importFile(file) {
       ? { name: ws.name, rows: [], notes: texteNotes(ws) }
       : { name: ws.name, rows: lignesFeuille(ws) });
     const r = importer(sheets, true);
-    const total = ["idees", "evts", "sources", "adresses"].reduce((n, k) => n + r[k].ajout + r[k].maj, 0);
+    const total = ["idees", "evts", "sources", "adresses", "films"].reduce((n, k) => n + r[k].ajout + r[k].maj, 0);
     if (!total && !r.nouvellesNotes) {
       box.innerHTML = '<div class="infos">Rien à importer : aucun onglet ne ressemble à Idées, Événements, Adresses ou Sources.</div>';
       return;
@@ -2057,6 +2415,7 @@ async function importFile(file) {
     box.innerHTML = `<div class="infos">
         <b>Idées</b> : ${plur(r.idees.ajout, "nouvelle")}, ${r.idees.maj} mise${r.idees.maj > 1 ? "s" : ""} à jour<br>
         <b>Événements</b> : ${r.evts.ajout} nouveau${r.evts.ajout > 1 ? "x" : ""}, ${r.evts.maj} mis à jour<br>
+        ${r.films.ajout + r.films.maj ? `<b>Films</b> : ${plur(r.films.ajout + r.films.maj, "date")} de sortie<br>` : ""}
         <b>Radar</b> : ${r.sources.ajout} nouveau${r.sources.ajout > 1 ? "x" : ""} site${r.sources.ajout > 1 ? "s" : ""}, ${r.sources.maj} mis à jour<br>
         <b>Adresses</b> : ${plur(r.adresses.ajout, "nouvelle")}, ${r.adresses.maj} mise${r.adresses.maj > 1 ? "s" : ""} à jour
         ${r.nouvellesNotes ? "<br><b>Notes</b> : ajoutées à la suite des tiennes" : ""}
@@ -2075,7 +2434,7 @@ async function confirmImport(btn) {
   btn.disabled = true; btn.textContent = "Import…";
   const r = importer(importEnAttente, false);
   importEnAttente = null;
-  suggest(); closeForm(); render();
+  suggest(); closeForm(); render(); ranger();
   const fini = await Promise.race([
     Promise.all(r.envois || []).then(() => "ok", e => { console.error(e); return "ko"; }),
     new Promise(ok => setTimeout(() => ok("attente"), 8000))
@@ -2118,6 +2477,16 @@ document.addEventListener("click", async e => {
     case "edit-adr": openForm("adr", S.adresses.find(x => x.id === id)); break;
     // mini pop-up : ouvrir, menu ⋯, et ses actions
     case "ev-pop": ouvrirPopup("evt", id); break;
+    case "film-pop": ouvrirPopup("film", id); break;
+    case "pop-salle": plusEnSalle(popup.id); break;
+    case "pop-jour": {
+      const ev = S.evts.find(x => x.id === popup.id), d = el.dataset.v, l = joursChoisis(ev);
+      ev.jours = (l.includes(d) ? l.filter(x => x !== d) : l.concat(d)).sort().join(", ");
+      ecrireChamps("evts", ev, { jours: ev.jours });
+      render(); afficherPopup(); break;
+    }
+    case "ecat": S.ecat = el.dataset.v; S.archive = S.later = false; render(true); break;
+    case "cal-open": S.cal = !S.cal; render(true); break;
     case "idee-pop": ouvrirPopup("idee", id); break;
     case "adr-pop": ouvrirPopup("adr", id); break;
     // tableau des adresses : feuille du bas d'une colonne (trier / garder seulement)
@@ -2129,7 +2498,7 @@ document.addEventListener("click", async e => {
     case "acol-ok": S.acol[feuilleCol.fk] = feuilleCol.sel; feuilleCol = null; closeForm(); render(); break;
     case "acol-raz": S.acol[el.dataset.k] = []; render(); break;
     case "pop-menu": popup.menu = !popup.menu; afficherPopup(); break;
-    case "pop-edit": { const { kind, id: pid } = popup; popup = null; openForm(kind, S[KINDS[kind].arr].find(x => x.id === pid)); break; }
+    case "pop-edit": { const { kind, id: pid } = popup; popup = null; openForm(kind, objForm(kind, pid)); break; }
     case "pop-del": { const { kind, id: pid } = popup; closeForm(); supprimer(kind, pid); break; }
     case "pop-resa": popupCoche = "pop-resa"; { const r = reserve(S.evts.find(x => x.id === popup.id)); statutPop(r ? "À voir" : "Réservé", r ? "Plus marqué comme réservé" : "Marqué comme réservé"); } break;
     case "pop-fait": statutPop("Fait", "Noté comme fait", true); break;
@@ -2152,7 +2521,8 @@ document.addEventListener("click", async e => {
     case "pin": togglePin(id); break;
     case "edit-idee": openForm("idee", S.idees.find(x => x.id === id)); break;
     case "new-idee": openForm("idee", { avec: S.f.avec }); break;
-    case "new-evt": openForm("evt", { statut: "À voir" }); break;
+    case "new-evt": openForm("evt", { statut: "À voir", type: S.cal ? "" : TYPE_ONGLET[S.ecat] || "" }); break;
+    case "new-film": openForm("film", {}); break;
     case "calmode": setCalMode(el.dataset.v); render(); break;
     case "fopen": S.fopen[el.dataset.v] = !S.fopen[el.dataset.v]; render(); break;
     case "add-open": {
@@ -2163,7 +2533,7 @@ document.addEventListener("click", async e => {
     }
     case "extract": extract($("#url").value); break;
     case "archive": S.archive = !S.archive; render(); break;
-    case "view": S.view = el.dataset.v; render(true); break;
+
     case "settings": openSettings(); break;
     case "notes-retour": saveNotesNow(); S.tab = S.tabAvant || "idees"; render(true); window.scrollTo(0, 0); break;
     case "new-src": openForm("src", { cat: "" }); break;
@@ -2197,6 +2567,7 @@ document.addEventListener("click", async e => {
 document.addEventListener("change", e => {
   if (e.target.id === "file" && e.target.files[0]) importFile(e.target.files[0]);
   if (e.target.closest("#pform")) majPrompt();
+  if (e.target.id === "f_type") champBilletterie();
 });
 document.addEventListener("input", e => {
   if (e.target.closest("#pform") && e.target.id !== "p_out") majPrompt();
@@ -2206,7 +2577,8 @@ document.addEventListener("input", e => {
   if (err) { err.classList.remove("err"); err.querySelector(".ferr")?.remove(); }
 });
 // Quitter l'appli (ou passer en arrière-plan sur le téléphone) enregistre les notes tout de suite.
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveNotesNow(); });
+// Au retour sur l'appli, la date a pu changer : rangement des concerts finis.
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveNotesNow(); else ranger(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.id === "url") extract(e.target.value);
   if (e.key === "Enter" && e.target.id === "aurl") extractAdr(e.target.value);

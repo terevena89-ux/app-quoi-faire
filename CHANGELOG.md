@@ -1,5 +1,14 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.11.0 — 2026-12-23
+- Vraie version PC (fenêtre de 1000 px ou plus). Le téléphone ne change pas.
+- Barre à gauche, réductible : Accueil, Idées, À venir et Adresses avec leurs catégories, Radar, Réglages.
+- Accueil : bientôt fini, prochains concerts, une idée au hasard, suivi.
+- La fiche s’ouvre dans un panneau à droite, à côté de la liste. On y modifie et on y ajoute aussi ; « Enregistrer et suivante » enchaîne les ajouts.
+- À venir : avec calendrier, en grand ou en colonnes. Adresses : Carte (liste et carte reliées), Carnet ou Tableau. Le choix est retenu.
+- Radar : suivi et sites par catégorie en colonnes, « Demander à une IA » à côté.
+- Ctrl + V d’un lien n’importe où prépare la fiche. Ctrl + clic choisit plusieurs fiches à changer ou supprimer d’un coup. Glisser une fiche sur une catégorie ou un statut la range. Tout s’annule.
+
 ## v1.10.5 — 2026-12-23
 - Radar façon carnet, comme la liste. « Demander à une IA » passe en haut.
 

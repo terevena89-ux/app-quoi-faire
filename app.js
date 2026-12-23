@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.9.0";
+const VERSION = "v1.9.1";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).
@@ -899,15 +899,25 @@ function renderCat(cat) {
   const now = conc ? act : act.filter(e => !e.debut || e.debut <= lim).sort((a, b) => reserve(b) - reserve(a));
   const later = conc ? [] : act.filter(e => e.debut && e.debut > lim).sort((a, b) => reserve(b) - reserve(a));
   const vide = { Expos: "Aucune expo en cours.", Théâtre: "Aucune pièce en cours.", Concerts: "Aucun concert prévu.", Autres: "Rien en cours." }[cat];
-  return (conc ? "" : blocFiltres("evts", [
+  const vue = vueCat(cat), grand = vue === "cartes";
+  const liste = arr => grand ? `<div class="evgrid">${arr.map(evCard).join("")}</div>` : listeEvts(arr);
+  return (vue ? `<button class="avvue" data-act="vuecat" title="${grand ? "Afficher en lignes" : "Afficher en cartes"}" aria-label="${grand ? "Afficher en lignes" : "Afficher en cartes"}">${grand ? ICON.list : ICON.grille}</button>` : "") +
+    (conc ? "" : blocFiltres("evts", [
       ["Zone", "zone", ["Tout"].concat(S.L.zone), S.ef, null, 3],
       ["Prix", "prix", PRIX_CHOIX, S.ef, null, 5]])) +
-    (now.length ? listeEvts(now) : `<div class="empty">${vide}</div>`) +
+    (now.length ? liste(now) : `<div class="empty">${vide}</div>`) +
     (later.length ? `<button class="link" data-act="later">${S.later ? "Masquer" : "Voir"} ce qui commence plus tard (${later.length})</button>` +
-      (S.later ? listeEvts(later) : "") + "<br>" : "") + blocPasses(arch);
+      (S.later ? liste(later) : "") : "") + blocPasses(arch);
 }
-const blocPasses = arch => arch.length ? `<button class="link" data-act="archive">${S.archive ? "Masquer" : "Voir"} les passés et faits (${arch.length})</button>` +
-  (S.archive ? listeEvts(arch) : "") : "";
+// Cartes ou lignes, au choix par onglet, retenu sur cet appareil
+const VUES = { Expos: "cartes", Théâtre: "lignes" };
+const cleVue = cat => cat === "Expos" ? "qf-vue-expos" : "qf-vue-theatre";
+const vueCat = cat => VUES[cat] ? qfLire(cleVue(cat), VUES[cat]) : "";
+// Passés et faits : volontairement effacés (petit texte gris, puis lignes grises sans image)
+const blocPasses = arch => arch.length ? `<div class="avpasses"><button data-act="archive" aria-expanded="${S.archive}">Passés (${arch.length})<i>›</i></button>${S.archive ? arch.map(e => {
+  const d = e.fin || e.debut;
+  return `<div class="avp" data-act="ev-pop" data-id="${esc(e.id)}"><span>${esc(e.titre || "(sans titre)")}</span><time>${e.statut === "Fait" ? "✓ " : ""}${d ? esc(fmt(d)) : ""}</time></div>`;
+}).join("") : ""}</div>` : "";
 const listeEvts = arr => `<div class="avl">${arr.map(e => catEvt(e) === "Concerts" ? evConcert(e) : evLigne(e)).join("")}</div>`;
 
 /* ---------- Films (liste partagée avec Médiathèque) ---------- */
@@ -1237,6 +1247,20 @@ function renderCal() {
 
 const niveauEvt = e => e.niveau || niveauPrix(e.prix);
 const imageEvt = e => e.image ? `<img src="${esc(e.image)}" referrerpolicy="no-referrer" alt="" loading="lazy" onerror="this.remove()">` : "";
+
+// Carte (2 par ligne) : image avec le temps restant, titre sur 2 lignes, date, barre, lieu · prix
+function evCard(e) {
+  const [ic, date] = dateLigne(e), p = progression(e), h = tagCourt(e.st.label), t = today();
+  // « jusqu'au 20 janv. 2027 » ne tient pas : année retirée quand toutes les dates sont à moins de 11 mois
+  const quand = [e.debut, e.fin].every(d => !d || Math.abs(days(t, d)) < 330) ? date.replace(/ \d{4}(?!\d)/g, "") : date;
+  return `<article class="card evc ${reserve(e) ? "reserve" : ""}" data-act="ev-pop" data-id="${esc(e.id)}">
+    <div class="cover" data-t="${esc(e.type)}">${typeIc(e.type)}${imageEvt(e)}
+      <div class="tags"><span class="tg t-${e.st.cls || "neutre"}">${esc(h)}</span>${reserve(e) ? '<span class="tg resa">✓ Réservé</span>' : ""}</div></div>
+    <div class="evbody"><h3>${esc(e.titre || "(sans titre)")}</h3>
+      <div class="quand">${ic}<span>${esc(quand)}</span></div>
+      ${p !== null ? `<div class="prog ${e.st.cls === "urgent" ? "fin" : ""}"><i style="width:${p}%"></i></div>` : ""}
+      <div class="evinfo"><div>${esc(lieuPrix(e))}</div></div></div></article>`;
+}
 
 // Une ligne par expo, pièce… : petite image, titre, lieu · prix, barre de temps, temps restant à droite.
 // Pas de boutons : la toucher ouvre le mini pop-up.
@@ -2129,7 +2153,7 @@ ReglagesCommuns.init({
   excel: { exporter, importer: () => $("#file").click() },
   compte: { info: () => MODE_DEMO ? "Mode démo : sur cet appareil seulement" : `Connecté : ${S.compte}`, synchro: MODE_DEMO ? null : blocSync,
     deconnecter: MODE_DEMO ? null : () => { if (!confirm("Se déconnecter ? Tes données restent dans ton compte.")) return; closeForm(); S.pret = false; seDeconnecter(); } },
-  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre"] },
+  reinit: { cles: ["qf-style", "qf-lum", "qf-vibre", "qf-vue-expos", "qf-vue-theatre"] },
   // La touche retour est gérée ici par synchroHisto (elle voit aussi .rc-ecran)
   garde: { ouvrir: () => null, fermer: () => {} },
   apres: () => majSynchro()
@@ -2486,6 +2510,9 @@ document.addEventListener("click", async e => {
       render(); afficherPopup(); break;
     }
     case "ecat": S.ecat = el.dataset.v; S.archive = S.later = false; render(true); break;
+    case "vuecat":
+      try { localStorage.setItem(cleVue(S.ecat), vueCat(S.ecat) === "cartes" ? "lignes" : "cartes"); } catch (err) { /* stockage bloqué */ }
+      render(true); break;
     case "cal-open": S.cal = !S.cal; render(true); break;
     case "idee-pop": ouvrirPopup("idee", id); break;
     case "adr-pop": ouvrirPopup("adr", id); break;

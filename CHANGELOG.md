@@ -1,5 +1,9 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.9.1 — 2026-12-23
+- Expos de nouveau en grandes cartes. Expos et Théâtre : petit bouton à droite des filtres pour passer des cartes aux lignes (retenu par onglet, sur chaque appareil).
+- Passés et faits plus discrets : petit texte gris en bas, puis lignes grises sans image.
+
 ## v1.9.0 — 2026-12-23
 - À venir est rangé par onglets : Expos, Théâtre (l’ancien « Spectacle »), Concerts, Films, et Autres s’il y a quelque chose dedans. Lignes compactes.
 - Barre de temps : sans date de début, elle part du jour où l’événement a été ajouté.

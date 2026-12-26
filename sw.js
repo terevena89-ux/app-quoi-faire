@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "quoi-faire-v1.12.1";
+const CACHE = "quoi-faire-v1.12.2";
 // Bibliothèques à version fixe : cache à part, gardé d'une version à l'autre
 // (sinon une mise à jour suivie d'une ouverture hors ligne bloquait l'appli).
 const LIBS = "quoi-faire-libs";
@@ -38,7 +38,8 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(noms => Promise.all(noms.filter(n => n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
+      // Caches shared by all my apps (same github.io origin): only delete our own prefix, else the others die offline
+      .then(noms => Promise.all(noms.filter(n => n.startsWith("quoi-faire-") && n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });

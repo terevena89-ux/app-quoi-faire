@@ -28,7 +28,7 @@ import { infosFilm, titreNu } from "./films.js";
 
 /* ---------- 1. Réglages de base ---------- */
 
-const VERSION = "v1.12.1";
+const VERSION = "v1.12.2";
 const NOM_APPLI = "app-quoi-faire"; // dossier dans Firestore et nom des fichiers Excel
 
 // Adresse du mini Apps Script « lecteur de liens » (celle qui finit par /exec).

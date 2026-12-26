@@ -1,5 +1,8 @@
 # Journal des nouveautés — Quoi faire ?
 
+## v1.12.2 — 2026-12-26
+- Corrigé : l’appli ne s’ouvrait plus sans réseau après la mise à jour d’une autre appli. Chacune ne supprime plus que ses propres anciennes copies.
+
 ## v1.12.1 — 2026-12-23
 - Corrigé : au premier lancement hors ligne, les notes, améliorations et réglages (catégories, lieux…) modifiés pouvaient remplacer les vrais au retour du réseau. L’appli attend maintenant de les avoir reçus.
 
